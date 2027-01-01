@@ -141,7 +141,11 @@ impl<T> Iterator for Stack<T> {
             *top = node.next();
             // This read is we never drop the inner value when dropping the
             // node.
-            unsafe { (node.val.get_mut() as *mut ManuallyDrop<T>).cast::<T>().read() }
+            unsafe {
+                (node.val.get_mut() as *mut ManuallyDrop<T>)
+                    .cast::<T>()
+                    .read()
+            }
         })
     }
 }

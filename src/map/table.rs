@@ -35,11 +35,13 @@ impl<K, V> Table<K, V> {
 
     // Unsafe because passing ininitialized memory may cause leaks.
     #[inline]
-    pub unsafe fn init_in_place(&mut self) { unsafe {
-        for node in &mut self.nodes as &mut [_] {
-            (node as *mut Node<K, V>).write(Node::new())
+    pub unsafe fn init_in_place(&mut self) {
+        unsafe {
+            for node in &mut self.nodes as &mut [_] {
+                (node as *mut Node<K, V>).write(Node::new())
+            }
         }
-    }}
+    }
 
     // Unsafe because the incinerator needs to be paused and there are no
     // guarantees the passed pause comes from the incinerator used with the map
@@ -53,65 +55,67 @@ impl<K, V> Table<K, V> {
     where
         Q: ?Sized + Ord,
         K: Borrow<Q>,
-    { unsafe {
-        let mut shifted = hash;
-        let mut table = self;
+    {
+        unsafe {
+            let mut shifted = hash;
+            let mut table = self;
 
-        loop {
-            // Compute the index from the shifted hash's lower bits.
-            let index = shifted as usize & ((1 << BITS) - 1);
-            let loaded = table.nodes[index].atomic.load(Acquire);
+            loop {
+                // Compute the index from the shifted hash's lower bits.
+                let index = shifted as usize & ((1 << BITS) - 1);
+                let loaded = table.nodes[index].atomic.load(Acquire);
 
-            // Null means we have nothing.
-            if loaded.is_null() {
-                break None;
-            }
-
-            // Cleared lower bit means this is a bucket.
-            if loaded as usize & 1 == 0 {
-                let bucket = &*(loaded as *mut Bucket<K, V>);
-
-                // This bucket only matters if it has the same hash we do.
-                if bucket.hash() != hash {
+                // Null means we have nothing.
+                if loaded.is_null() {
                     break None;
                 }
 
-                break match bucket.get(key, pause) {
-                    // Success.
-                    GetRes::Found(pair) => Some(pair),
+                // Cleared lower bit means this is a bucket.
+                if loaded as usize & 1 == 0 {
+                    let bucket = &*(loaded as *mut Bucket<K, V>);
 
-                    // Not here.
-                    GetRes::NotFound => None,
-
-                    // Delete the bucket completely.
-                    GetRes::Delete(pause) => {
-                        let res = table.nodes[index].atomic.compare_exchange(
-                            loaded,
-                            null_mut(),
-                            Relaxed,
-                            Relaxed,
-                        );
-
-                        if res.is_ok() {
-                            let alloc =
-                                OwnedAlloc::from_raw(NonNull::new_unchecked(loaded as *mut _));
-                            // Needs to be destroyed by the incinerator as it is
-                            // shared.
-                            pause.add_to_incin(Garbage::Bucket(alloc));
-                        }
-
-                        None
+                    // This bucket only matters if it has the same hash we do.
+                    if bucket.hash() != hash {
+                        break None;
                     }
-                };
-            }
 
-            // If none of other cases have been confirmed, the only remaining
-            // case is a branching table. Let's try to look at it.
-            table = &*((loaded as usize & !1) as *mut Self);
-            // Shifting the hash so we test some other bits.
-            shifted >>= BITS;
+                    break match bucket.get(key, pause) {
+                        // Success.
+                        GetRes::Found(pair) => Some(pair),
+
+                        // Not here.
+                        GetRes::NotFound => None,
+
+                        // Delete the bucket completely.
+                        GetRes::Delete(pause) => {
+                            let res = table.nodes[index].atomic.compare_exchange(
+                                loaded,
+                                null_mut(),
+                                Relaxed,
+                                Relaxed,
+                            );
+
+                            if res.is_ok() {
+                                let alloc =
+                                    OwnedAlloc::from_raw(NonNull::new_unchecked(loaded as *mut _));
+                                // Needs to be destroyed by the incinerator as it is
+                                // shared.
+                                pause.add_to_incin(Garbage::Bucket(alloc));
+                            }
+
+                            None
+                        }
+                    };
+                }
+
+                // If none of other cases have been confirmed, the only remaining
+                // case is a branching table. Let's try to look at it.
+                table = &*((loaded as usize & !1) as *mut Self);
+                // Shifting the hash so we test some other bits.
+                shifted >>= BITS;
+            }
         }
-    }}
+    }
 
     // Unsafe because the incinerator needs to be paused and there are no
     // guarantees the passed pause comes from the incinerator used with the map
@@ -127,162 +131,164 @@ impl<K, V> Table<K, V> {
     where
         I: Inserter<K, V>,
         K: Ord,
-    { unsafe {
-        let mut table = self;
-        let mut shifted = hash;
-        let mut depth = 1;
-        let mut tbl_cache = Cache::<OwnedAlloc<Self>>::new();
+    {
+        unsafe {
+            let mut table = self;
+            let mut shifted = hash;
+            let mut depth = 1;
+            let mut tbl_cache = Cache::<OwnedAlloc<Self>>::new();
 
-        // Compute the index from the shifted hash's lower bits.
-        let mut index = shifted as usize & ((1 << BITS) - 1); // shifted & 255
-        // Load what is in the index before trying to insert.
-        let mut loaded = table.nodes[index].atomic.load(Acquire);
+            // Compute the index from the shifted hash's lower bits.
+            let mut index = shifted as usize & ((1 << BITS) - 1); // shifted & 255
+            // Load what is in the index before trying to insert.
+            let mut loaded = table.nodes[index].atomic.load(Acquire);
 
-        loop {
-            if loaded.is_null() {
-                // Let's test the found conditions.
-                inserter.input(None);
-                let pair = match inserter.pointer() {
-                    // The inserter accepted the conditions.
-                    Some(nnptr) => nnptr,
-                    // The inserter rejected the conditions.
-                    None => break Insertion::Failed(inserter),
-                };
+            loop {
+                if loaded.is_null() {
+                    // Let's test the found conditions.
+                    inserter.input(None);
+                    let pair = match inserter.pointer() {
+                        // The inserter accepted the conditions.
+                        Some(nnptr) => nnptr,
+                        // The inserter rejected the conditions.
+                        None => break Insertion::Failed(inserter),
+                    };
 
-                // Allocation of a bucket containing a single entry. Our pair.
-                let bucket = Bucket::new(hash, pair);
-                let bucket_nnptr = OwnedAlloc::new(bucket).into_raw();
+                    // Allocation of a bucket containing a single entry. Our pair.
+                    let bucket = Bucket::new(hash, pair);
+                    let bucket_nnptr = OwnedAlloc::new(bucket).into_raw();
 
-                // We try to put it in the index.
-                let res = table.nodes[index].atomic.compare_exchange(
-                    loaded,
-                    bucket_nnptr.as_ptr() as *mut (),
-                    AcqRel,
-                    Acquire,
-                );
-
-                match res {
-                    Ok(_) => {
-                        // Let's not forget to prevent the inserter from
-                        // deallocating the pointer.
-                        inserter.take_pointer();
-                        break Insertion::Created;
-                    }
-
-                    Err(new) => {
-                        // If we failed this try, we have to clean up.
-                        let mut bucket = OwnedAlloc::from_raw(bucket_nnptr);
-                        bucket.take_first();
-                        loaded = new;
-                    }
-                }
-            } else if loaded as usize & 1 == 0 {
-                // We keep pointers to Buckets with the lower bit cleared.
-                let bucket = &*(loaded as *mut Bucket<K, V>);
-
-                // If the hash of the bucket is equal to ours, there is no need
-                // for us to branch. Actually, we must not do it. We must insert
-                // in the bucket.
-                if bucket.hash() == hash {
-                    match bucket.insert(inserter, pause, incin) {
-                        InsertRes::Created => break Insertion::Created,
-
-                        InsertRes::Updated(old) => {
-                            break Insertion::Updated(old);
-                        }
-
-                        InsertRes::Failed(inserter) => {
-                            break Insertion::Failed(inserter);
-                        }
-
-                        // This means we must delete the bucket entirely. And
-                        // try again, obviously.
-                        InsertRes::Delete(returned) => {
-                            let ptr = &table.nodes[index].atomic;
-                            let res = ptr.compare_exchange(loaded, null_mut(), AcqRel, Acquire);
-
-                            match res {
-                                Ok(_) => {
-                                    let alloc = OwnedAlloc::from_raw(NonNull::new_unchecked(
-                                        loaded as *mut _,
-                                    ));
-                                    incin.add(Garbage::Bucket(alloc));
-                                    loaded = null_mut()
-                                }
-
-                                Err(new) => {
-                                    loaded = new;
-                                }
-                            }
-
-                            inserter = returned;
-                        }
-                    }
-                } else {
-                    // In the case hashes aren't equal, we will branch!
-                    let new_table = tbl_cache.take_or(|| Self::new_alloc());
-                    let other_shifted = bucket.hash() >> (depth * BITS);
-                    let other_index = other_shifted as usize & ((1 << BITS) - 1);
-
-                    // Placing the found bucket into the new table first.
-                    new_table.nodes[other_index].atomic.store(loaded, Relaxed);
-
-                    let new_table_nnptr = new_table.into_raw();
+                    // We try to put it in the index.
                     let res = table.nodes[index].atomic.compare_exchange(
                         loaded,
-                        // Note we mark the lower bit!
-                        (new_table_nnptr.as_ptr() as usize | 1) as *mut (),
+                        bucket_nnptr.as_ptr() as *mut (),
                         AcqRel,
                         Acquire,
                     );
 
                     match res {
                         Ok(_) => {
-                            // If we succeeded, let's act like we found another
-                            // table in this index.
-                            depth += 1;
-                            table = &*new_table_nnptr.as_ptr();
-                            shifted >>= BITS;
-                            // Compute the index from the shifted hash's lower
-                            // bits.
-                            index = shifted as usize & ((1 << BITS) - 1);
-                            // Load what is in the index before trying to
-                            // insert.
-                            loaded = table.nodes[index].atomic.load(Acquire);
+                            // Let's not forget to prevent the inserter from
+                            // deallocating the pointer.
+                            inserter.take_pointer();
+                            break Insertion::Created;
                         }
 
                         Err(new) => {
-                            // If we failed -> clean up! And store the
-                            // allocation in
-                            // some cache, since allocating a table can be
-                            // really expensive due
-                            // to it's size.
-                            let new_table = OwnedAlloc::from_raw(new_table_nnptr);
-                            new_table.nodes[other_index]
-                                .atomic
-                                .store(null_mut(), Relaxed);
-                            tbl_cache.store(new_table);
+                            // If we failed this try, we have to clean up.
+                            let mut bucket = OwnedAlloc::from_raw(bucket_nnptr);
+                            bucket.take_first();
                             loaded = new;
                         }
                     }
-                }
-            } else {
-                // If none of other cases have been confirmed, the only
-                // remaining case is a branching table. Let's
-                // try to look at it.
-                depth += 1;
-                table = &*((loaded as usize & !1) as *mut Self);
-                shifted >>= BITS;
+                } else if loaded as usize & 1 == 0 {
+                    // We keep pointers to Buckets with the lower bit cleared.
+                    let bucket = &*(loaded as *mut Bucket<K, V>);
 
-                // Compute the index from the shifted hash's lower
-                // bits.
-                index = shifted as usize & ((1 << BITS) - 1);
-                // Load what is in the index before trying to
-                // insert.
-                loaded = table.nodes[index].atomic.load(Acquire);
+                    // If the hash of the bucket is equal to ours, there is no need
+                    // for us to branch. Actually, we must not do it. We must insert
+                    // in the bucket.
+                    if bucket.hash() == hash {
+                        match bucket.insert(inserter, pause, incin) {
+                            InsertRes::Created => break Insertion::Created,
+
+                            InsertRes::Updated(old) => {
+                                break Insertion::Updated(old);
+                            }
+
+                            InsertRes::Failed(inserter) => {
+                                break Insertion::Failed(inserter);
+                            }
+
+                            // This means we must delete the bucket entirely. And
+                            // try again, obviously.
+                            InsertRes::Delete(returned) => {
+                                let ptr = &table.nodes[index].atomic;
+                                let res = ptr.compare_exchange(loaded, null_mut(), AcqRel, Acquire);
+
+                                match res {
+                                    Ok(_) => {
+                                        let alloc = OwnedAlloc::from_raw(NonNull::new_unchecked(
+                                            loaded as *mut _,
+                                        ));
+                                        incin.add(Garbage::Bucket(alloc));
+                                        loaded = null_mut()
+                                    }
+
+                                    Err(new) => {
+                                        loaded = new;
+                                    }
+                                }
+
+                                inserter = returned;
+                            }
+                        }
+                    } else {
+                        // In the case hashes aren't equal, we will branch!
+                        let new_table = tbl_cache.take_or(|| Self::new_alloc());
+                        let other_shifted = bucket.hash() >> (depth * BITS);
+                        let other_index = other_shifted as usize & ((1 << BITS) - 1);
+
+                        // Placing the found bucket into the new table first.
+                        new_table.nodes[other_index].atomic.store(loaded, Relaxed);
+
+                        let new_table_nnptr = new_table.into_raw();
+                        let res = table.nodes[index].atomic.compare_exchange(
+                            loaded,
+                            // Note we mark the lower bit!
+                            (new_table_nnptr.as_ptr() as usize | 1) as *mut (),
+                            AcqRel,
+                            Acquire,
+                        );
+
+                        match res {
+                            Ok(_) => {
+                                // If we succeeded, let's act like we found another
+                                // table in this index.
+                                depth += 1;
+                                table = &*new_table_nnptr.as_ptr();
+                                shifted >>= BITS;
+                                // Compute the index from the shifted hash's lower
+                                // bits.
+                                index = shifted as usize & ((1 << BITS) - 1);
+                                // Load what is in the index before trying to
+                                // insert.
+                                loaded = table.nodes[index].atomic.load(Acquire);
+                            }
+
+                            Err(new) => {
+                                // If we failed -> clean up! And store the
+                                // allocation in
+                                // some cache, since allocating a table can be
+                                // really expensive due
+                                // to it's size.
+                                let new_table = OwnedAlloc::from_raw(new_table_nnptr);
+                                new_table.nodes[other_index]
+                                    .atomic
+                                    .store(null_mut(), Relaxed);
+                                tbl_cache.store(new_table);
+                                loaded = new;
+                            }
+                        }
+                    }
+                } else {
+                    // If none of other cases have been confirmed, the only
+                    // remaining case is a branching table. Let's
+                    // try to look at it.
+                    depth += 1;
+                    table = &*((loaded as usize & !1) as *mut Self);
+                    shifted >>= BITS;
+
+                    // Compute the index from the shifted hash's lower
+                    // bits.
+                    index = shifted as usize & ((1 << BITS) - 1);
+                    // Load what is in the index before trying to
+                    // insert.
+                    loaded = table.nodes[index].atomic.load(Acquire);
+                }
             }
         }
-    }}
+    }
 
     // Unsafe because the incinerator needs to be paused and there are no
     // guarantees the passed pause comes from the incinerator used with the map
@@ -299,66 +305,71 @@ impl<K, V> Table<K, V> {
         Q: ?Sized + Ord,
         K: Borrow<Q>,
         F: FnMut(&(K, V)) -> bool,
-    { unsafe {
-        let mut table = self;
-        let mut shifted = hash;
+    {
+        unsafe {
+            let mut table = self;
+            let mut shifted = hash;
 
-        loop {
-            // Compute the index from the shifted hash's lower bits.
-            let index = shifted as usize & ((1 << BITS) - 1);
-            // Let's load to see what is in there.
-            let loaded = table.nodes[index].atomic.load(Acquire);
+            loop {
+                // Compute the index from the shifted hash's lower bits.
+                let index = shifted as usize & ((1 << BITS) - 1);
+                // Let's load to see what is in there.
+                let loaded = table.nodes[index].atomic.load(Acquire);
 
-            // Null means we have nothing.
-            if loaded.is_null() {
-                break None;
-            }
-
-            // Cleared lower bit means this is a bucket.
-            if loaded as usize & 1 == 0 {
-                let bucket = &*(loaded as *mut Bucket<K, V>);
-
-                // This bucket only matters if it has the same hash we do.
-                if bucket.hash() != hash {
+                // Null means we have nothing.
+                if loaded.is_null() {
                     break None;
                 }
 
-                let res = bucket.remove(key, interactive, pause, incin);
+                // Cleared lower bit means this is a bucket.
+                if loaded as usize & 1 == 0 {
+                    let bucket = &*(loaded as *mut Bucket<K, V>);
 
-                // If this field is true it means the whole bucket must be
-                // removed. Regardless of failure or success.
-                if res.delete {
-                    let res = table.nodes[index].atomic.compare_exchange(
-                        loaded,
-                        null_mut(),
-                        Relaxed,
-                        Relaxed,
-                    );
-
-                    if res.is_ok() {
-                        let alloc = OwnedAlloc::from_raw(NonNull::new_unchecked(loaded as *mut _));
-                        incin.add(Garbage::Bucket(alloc));
+                    // This bucket only matters if it has the same hash we do.
+                    if bucket.hash() != hash {
+                        break None;
                     }
-                }
-                break res.pair;
-            }
 
-            // If none of other cases have been confirmed, the only remaining
-            // case is a branching table. Let's try to look at it.
-            table = &*((loaded as usize & !1) as *mut Self);
-            // Shifting the hash so we test some other bits.
-            shifted >>= BITS;
+                    let res = bucket.remove(key, interactive, pause, incin);
+
+                    // If this field is true it means the whole bucket must be
+                    // removed. Regardless of failure or success.
+                    if res.delete {
+                        let res = table.nodes[index].atomic.compare_exchange(
+                            loaded,
+                            null_mut(),
+                            Relaxed,
+                            Relaxed,
+                        );
+
+                        if res.is_ok() {
+                            let alloc =
+                                OwnedAlloc::from_raw(NonNull::new_unchecked(loaded as *mut _));
+                            incin.add(Garbage::Bucket(alloc));
+                        }
+                    }
+                    break res.pair;
+                }
+
+                // If none of other cases have been confirmed, the only remaining
+                // case is a branching table. Let's try to look at it.
+                table = &*((loaded as usize & !1) as *mut Self);
+                // Shifting the hash so we test some other bits.
+                shifted >>= BITS;
+            }
         }
-    }}
+    }
 
     // Unsafe because calling this function and using the table again later will
     // cause undefined behavior.
     #[inline]
-    pub unsafe fn free_nodes(&mut self, tbl_stack: &mut Vec<OwnedAlloc<Table<K, V>>>) { unsafe {
-        for node in &self.nodes as &[Node<K, V>] {
-            Node::free_ptr(node.atomic.load(Relaxed), tbl_stack);
+    pub unsafe fn free_nodes(&mut self, tbl_stack: &mut Vec<OwnedAlloc<Table<K, V>>>) {
+        unsafe {
+            for node in &self.nodes as &[Node<K, V>] {
+                Node::free_ptr(node.atomic.load(Relaxed), tbl_stack);
+            }
         }
-    }}
+    }
 
     #[inline]
     pub fn clear(&mut self, tbl_stack: &mut Vec<OwnedAlloc<Table<K, V>>>) {
@@ -478,20 +489,22 @@ struct Node<K, V> {
 impl<K, V> Node<K, V> {
     // Unsafe because it is *pretty easy* to make undefined behavior out of this
     // because the pointer does not have even a fixed type.
-    unsafe fn free_ptr(ptr: *mut (), tbl_stack: &mut Vec<OwnedAlloc<Table<K, V>>>) { unsafe {
-        if ptr.is_null() {
-            return;
-        }
+    unsafe fn free_ptr(ptr: *mut (), tbl_stack: &mut Vec<OwnedAlloc<Table<K, V>>>) {
+        unsafe {
+            if ptr.is_null() {
+                return;
+            }
 
-        if ptr as usize & 1 == 0 {
-            OwnedAlloc::from_raw(NonNull::new_unchecked(ptr as *mut Bucket<K, V>));
-        } else {
-            let table_ptr = (ptr as usize & !1) as *mut Table<K, V>;
+            if ptr as usize & 1 == 0 {
+                OwnedAlloc::from_raw(NonNull::new_unchecked(ptr as *mut Bucket<K, V>));
+            } else {
+                let table_ptr = (ptr as usize & !1) as *mut Table<K, V>;
 
-            debug_assert!(!table_ptr.is_null());
-            tbl_stack.push(OwnedAlloc::from_raw(NonNull::new_unchecked(table_ptr)));
+                debug_assert!(!table_ptr.is_null());
+                tbl_stack.push(OwnedAlloc::from_raw(NonNull::new_unchecked(table_ptr)));
+            }
         }
-    }}
+    }
 }
 
 impl<K, V> Node<K, V> {
