@@ -1,5 +1,6 @@
 use crate::owned_alloc::OwnedAlloc;
 use core::{
+    cell::UnsafeCell,
     fmt,
     iter::FromIterator,
     mem::ManuallyDrop,
@@ -46,6 +47,8 @@ impl<T> Stack<T> {
         loop {
             // Let's try to publish our changes.
             let new_top = target.raw().as_ptr();
+            // See `Node::next`.
+            new_top.expose_provenance();
             match self
                 .top
                 .compare_exchange(target.next, new_top, Release, Relaxed)
@@ -70,7 +73,7 @@ impl<T> Stack<T> {
 
         loop {
             // If top is null, we have nothing. Try operator (?) handles it.
-            let mut nnptr = NonNull::new(top)?;
+            let nnptr = NonNull::new(top)?;
             // The replacement for top is its "next". This is only possible
             // because of incinerator. Otherwise, we would face the "ABA
             // problem".
@@ -79,7 +82,7 @@ impl<T> Stack<T> {
             // incinerator and we have a pause now.
             match self
                 .top
-                .compare_exchange(top, unsafe { nnptr.as_ref().next }, AcqRel, Acquire)
+                .compare_exchange(top, unsafe { nnptr.as_ref().next() }, AcqRel, Acquire)
             {
                 Ok(_) => {
                     // Done with an element. Let's first get the "val" to be
@@ -88,7 +91,7 @@ impl<T> Stack<T> {
                     // This derreferal and read are safe since we drop the
                     // node via incinerator and we never drop the inner value
                     // when dropping the node in the incinerator.
-                    let val = unsafe { (&mut *nnptr.as_mut().val as *mut T).read() };
+                    let val = unsafe { nnptr.as_ref().val.get().cast::<T>().read() };
                     // Safe because we already removed the node and we are
                     // adding to the incinerator rather than
                     // dropping it directly.
@@ -135,10 +138,10 @@ impl<T> Iterator for Stack<T> {
             // This is safe because we only store pointers allocated via
             // `OwnedAlloc`. Also, we have exclusive access to this pointer.
             let mut node = unsafe { OwnedAlloc::from_raw(nnptr) };
-            *top = node.next;
+            *top = node.next();
             // This read is we never drop the inner value when dropping the
             // node.
-            unsafe { (&mut *node.val as *mut T).read() }
+            unsafe { (node.val.get_mut() as *mut ManuallyDrop<T>).cast::<T>().read() }
         })
     }
 }
@@ -212,14 +215,24 @@ impl<T> fmt::Debug for SharedIncin<T> {
 
 #[derive(Debug)]
 struct Node<T> {
-    val: ManuallyDrop<T>,
+    // In a cell because the popper reads it while other paused threads may
+    // still hold a `&Node` to read `next`.
+    val: UnsafeCell<ManuallyDrop<T>>,
     next: *mut Node<T>,
 }
 
 impl<T> Node<T> {
+    // `push` does not pause the incinerator, so the pointer it read into
+    // `next` may belong to a node that was freed and whose address was reused
+    // by the node that was on top when its CAS succeeded. The address is
+    // right but the provenance is stale, hence this round-trip.
+    fn next(&self) -> *mut Node<T> {
+        core::ptr::with_exposed_provenance_mut(self.next.addr())
+    }
+
     fn new(val: T, next: *mut Node<T>) -> Self {
         Self {
-            val: ManuallyDrop::new(val),
+            val: UnsafeCell::new(ManuallyDrop::new(val)),
             next,
         }
     }

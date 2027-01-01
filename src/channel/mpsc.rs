@@ -6,6 +6,7 @@ use crate::owned_alloc::OwnedAlloc;
 use crate::ptr::{bypass_null, check_null_align};
 use alloc::sync::Arc;
 use core::{
+    cell::UnsafeCell,
     fmt,
     ptr::{NonNull, null_mut},
     sync::atomic::{AtomicPtr, Ordering::*},
@@ -19,7 +20,7 @@ pub fn create<T>() -> (Sender<T>, Receiver<T>) {
 
     // A single empty node shared between two ends.
     let alloc = OwnedAlloc::new(Node {
-        message: None,
+        message: UnsafeCell::new(None),
         next: AtomicPtr::new(null_mut()),
     });
     let single_node = alloc.into_raw();
@@ -55,7 +56,7 @@ impl<T> Sender<T> {
     pub fn send(&self, message: T) -> Result<(), NoRecv<T>> {
         // First we create a node with our message.
         let alloc = OwnedAlloc::new(Node {
-            message: Some(message),
+            message: UnsafeCell::new(Some(message)),
             next: AtomicPtr::new(null_mut()),
         });
         let node = alloc.into_raw();
@@ -72,7 +73,7 @@ impl<T> Sender<T> {
                 // allocation for the node we just created. We did not share the
                 // node.
                 let mut alloc = unsafe { OwnedAlloc::from_raw(node) };
-                let message = alloc.message.take().unwrap();
+                let message = alloc.message.get_mut().take().unwrap();
                 break Err(NoRecv { message });
             }
 
@@ -179,13 +180,13 @@ impl<T> Receiver<T> {
         // We are also the only ones with access to front and... The queue will
         // always have at least one node. The senders will not delete it. We are
         // also the only receiver.
-        let mut node = unsafe { &mut *self.front.as_ptr() };
+        let mut node = unsafe { &*self.front.as_ptr() };
         loop {
             // Let's see what is in the next node of the front.
             let next = node.next.load(Acquire);
 
             // Then we remove logicaly.
-            match node.message.take() {
+            match unsafe { (*node.message.get()).take() } {
                 Some(message) => {
                     // No need to clear the lower bit since the receiver is the
                     // only one that marks next field.
@@ -238,7 +239,7 @@ impl<T> Receiver<T> {
                             // queue is not empty, the back does not have access
                             // to the front, and thus it is safe to delete it.
                             unsafe {
-                                node = &mut *nnptr.as_ptr();
+                                node = &*nnptr.as_ptr();
                                 OwnedAlloc::from_raw(self.front);
                             };
                             // Update our front to its successor. And let's try
@@ -266,7 +267,7 @@ impl<T> Receiver<T> {
         // marking (since it means sender disconnected).
         let back = unsafe { self.back.as_ref() };
         back.ptr.load(Acquire) as usize & 1 == 0
-            || front.message.is_some()
+            || unsafe { (*front.message.get()).is_some() }
             || !front.next.load(Acquire).is_null()
     }
 
@@ -275,8 +276,8 @@ impl<T> Receiver<T> {
     unsafe fn delete_all(&mut self) { unsafe {
         let mut node_ptr = Some(self.front);
 
-        while let Some(mut node) = node_ptr {
-            node_ptr = NonNull::new(node.as_mut().next.load(Acquire));
+        while let Some(node) = node_ptr {
+            node_ptr = NonNull::new(node.as_ref().next.load(Acquire));
             OwnedAlloc::from_raw(node);
         }
     }}
@@ -404,7 +405,9 @@ struct SharedBack<T> {
 
 #[repr(align(/* at least */ 2))]
 struct Node<T> {
-    message: Option<T>,
+    // Only the receiver touches this once the node is shared. It is in a cell
+    // so that the senders' `&Node` does not cover it.
+    message: UnsafeCell<Option<T>>,
     // lower bit is 1 means this node (and its subsequent ones) need to be
     // thrown away.
     next: AtomicPtr<Node<T>>,

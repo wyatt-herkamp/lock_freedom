@@ -98,10 +98,12 @@ where
     /// Drops the memory and returns the allocation now considered
     /// uninitialized.
     pub fn drop_in_place(self) -> UninitAlloc<T> {
-        unsafe {
-            self.nnptr.as_ptr().drop_in_place();
-            UninitAlloc::from_raw(self.into_raw())
-        }
+        // Converted first so that a panicking destructor unwinds through an
+        // `UninitAlloc`, which frees the memory without dropping the value
+        // again.
+        let uninit = unsafe { UninitAlloc::from_raw(self.into_raw()) };
+        unsafe { uninit.raw().as_ptr().drop_in_place() };
+        uninit
     }
 
     /// "Forgets" about dropping the inner value and returns an uninitialized
@@ -193,6 +195,29 @@ mod test {
         let alloc = OwnedAlloc::new(20);
 
         assert_eq!(alloc.move_inner().0, 20);
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn drop_in_place_panicking_destructor_drops_once() {
+        use core::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+
+        static DROPS: AtomicUsize = AtomicUsize::new(0);
+
+        struct Bomb;
+
+        impl Drop for Bomb {
+            fn drop(&mut self) {
+                DROPS.fetch_add(1, SeqCst);
+                panic!("bomb");
+            }
+        }
+
+        let alloc = OwnedAlloc::new(Bomb);
+        let res = catch_unwind(AssertUnwindSafe(|| alloc.drop_in_place()));
+        assert!(res.is_err());
+        assert_eq!(DROPS.load(SeqCst), 1);
     }
 
     #[test]

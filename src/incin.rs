@@ -4,7 +4,7 @@ use core::{
     cell::Cell,
     fmt,
     marker::PhantomData,
-    sync::atomic::{AtomicUsize, Ordering::*},
+    sync::atomic::{AtomicUsize, Ordering::*, fence},
 };
 
 /// The incinerator. It is an API used to solve the infamous ABA problem. It
@@ -19,6 +19,11 @@ use core::{
 ///
 /// When the incinerator is dropped, all the garbage is automatically dropped
 /// too.
+///
+/// Shared pointers must be loaded only after the pause was created, and a
+/// resource must be unlinked from shared context before it is added to the
+/// incinerator. Atomic operations on those pointers need at least
+/// [`Acquire`]/[`Release`] ordering.
 ///
 /// C11 Implementation: <https://gitlab.com/bzim/c11-incinerator/>
 ///
@@ -97,6 +102,13 @@ impl<T> Incinerator<T> {
                 .compare_exchange(count, count + 1, AcqRel, Relaxed)
             {
                 Ok(_) => {
+                    // The caller's loads must not be ordered before this
+                    // increment, or a remover could miss the pause while
+                    // we still read the pointer it unlinked. On x86 the
+                    // locked CAS above already is a full barrier.
+                    #[cfg(any(miri, not(any(target_arch = "x86", target_arch = "x86_64"))))]
+                    fence(SeqCst);
+
                     break Pause {
                         incin: self,
                         had_list: self.tls_list.get().is_some(),
@@ -130,7 +142,7 @@ impl<T> Incinerator<T> {
     /// must remove the resource from shared context before calling this method.
     /// This operation performs [`Acquire`] on the pause counter.
     pub fn add(&self, val: T) {
-        if self.counter.load(Acquire) == 0 {
+        if self.load_counter() == 0 {
             // Safe to drop it all. Note that we check the counter after the
             // resource was removed from shared context. Since we use Thread
             // Local Storage, nobody can add something to the list meanwhile
@@ -148,7 +160,7 @@ impl<T> Incinerator<T> {
     /// `true` is returned. This operation performs [`Acquire`] on the pause
     /// counter.
     pub fn try_clear(&self) -> bool {
-        if self.counter.load(Acquire) == 0 {
+        if self.load_counter() == 0 {
             // It is only safe to drop if there are no active pauses. Remember
             // nobody can add something to this specific list besides us because
             // it is thread local.
@@ -157,6 +169,14 @@ impl<T> Incinerator<T> {
         } else {
             false
         }
+    }
+
+    // Pairs with the fence in `pause`: either this load observes a concurrent
+    // pause, or that pause observes whatever the caller unlinked before
+    // getting here.
+    fn load_counter(&self) -> usize {
+        fence(SeqCst);
+        self.counter.load(Acquire)
     }
 
     /// Clears everything that is in the inicinerator regardless of pauses.
@@ -196,7 +216,7 @@ impl<'incin, T> Pause<'incin, T> {
     /// dropped. See documention for [`Incinerator::add`] for more. This
     /// operation performs [`Acquire`] on the pause counter.
     pub fn add_to_incin(&self, val: T) {
-        if self.incin.counter.load(Acquire) == 1 {
+        if self.incin.load_counter() == 1 {
             // We are the only pause active in this case.
             //
             // Safe to drop it all. Note that we check the counter after the
@@ -303,23 +323,18 @@ macro_rules! make_shared_incin {
                      were used.");
             $(#[$meta])*
             $vis struct $name<$($params),*> {
-                inner: core::mem::MaybeUninit<alloc::sync::Arc<crate::incin::Incinerator<$garbage>>>,
+                inner: alloc::sync::Arc<crate::incin::Incinerator<$garbage>>,
             }
         }
         impl<$($params),*> $name<$($params),*> {
             fn get_unchecked(&self) -> &alloc::sync::Arc<crate::incin::Incinerator<$garbage>> {
-                unsafe{
-                        self.inner.assume_init_ref()
-                }
+                &self.inner
             }
             doc! {
                 concat!("Creates a new shared incinerator for ", $target, ".");
                 $vis fn new() -> Self {
-                    use crate::incin::Incinerator;
-                    use core::mem::MaybeUninit;
-
                     Self {
-                        inner: MaybeUninit::new(alloc::sync::Arc::new(Incinerator::new())),
+                        inner: alloc::sync::Arc::new(crate::incin::Incinerator::new()),
                     }
                 }
             }
@@ -328,22 +343,10 @@ macro_rules! make_shared_incin {
                          best possible way given the runtime status of this \
                          incinerator.");
                 $vis fn clear(&mut self) {
-                    use alloc::sync::Arc;
-                    // I know this sounds weird. This is because Arc::get_mut
-                    // locks stuff. We don't want that.
-                    let arc = unsafe {
-                        self.inner.assume_init_read()
-                    };
-
-                    match Arc::try_unwrap(arc) {
-                        Ok(mut incin) => {
-                            incin.clear();
-                            self.inner.write(Arc::new(incin));
-                        },
-
-                        Err(arc) => {
-                            arc.try_clear();
-                            self.inner.write(arc);
+                    match alloc::sync::Arc::get_mut(&mut self.inner) {
+                        Some(incin) => incin.clear(),
+                        None => {
+                            self.inner.try_clear();
                         }
                     }
                 }
@@ -358,11 +361,8 @@ macro_rules! make_shared_incin {
 
         impl<$($params),*> Clone for $name<$($params),*> {
             fn clone(&self) -> Self {
-                let inner =unsafe{
-                        core::mem::MaybeUninit::new(self.inner.assume_init_ref().clone())
-                    };
                 Self {
-                    inner
+                    inner: self.inner.clone(),
                 }
             }
         }

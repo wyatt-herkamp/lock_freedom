@@ -57,8 +57,6 @@ jobs:
 
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Miri reports known undefined behavior and leaks. Remove this once they are resolved.
-    continue-on-error: true
 
     steps:
     - uses: actions/checkout@v5
@@ -68,5 +66,9 @@ jobs:
     - uses: taiki-e/install-action@nextest
     # Miri aborts the process on undefined behavior, so nextest's process-per-test
     # model is needed to get results for the remaining tests.
-    - name: Run tests under Miri
+    - name: Run tests under Miri (Stacked Borrows)
       run: cargo miri nextest run --lib --no-fail-fast
+    - name: Run tests under Miri (Tree Borrows)
+      run: cargo miri nextest run --lib --no-fail-fast
+      env:
+        MIRIFLAGS: -Zmiri-tree-borrows

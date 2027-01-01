@@ -114,10 +114,10 @@ where
             interactive,
             // I know it sounds weird, but we need to initialize just the key.
             // We handle it in drop through the field `is_val_init`.
-            nnptr: unsafe {
-                let alloc =
-                    UninitAlloc::new().init_in_place(|(key_mem, _)| (key_mem as *mut K).write(key));
-                alloc.into_raw()
+            nnptr: {
+                let nnptr = UninitAlloc::<(K, V)>::new().into_raw();
+                unsafe { (&raw mut (*nnptr.as_ptr()).0).write(key) };
+                nnptr
             },
             is_val_init: false,
         }
@@ -134,14 +134,16 @@ where
     pub fn into_pair(self) -> (K, Option<V>) {
         // Doing this is safe by itself. However, callers should be careful if
         // they used the pointer.
-        let ((key, val), _) = unsafe { OwnedAlloc::from_raw(self.nnptr) }.move_inner();
-        // Note we check for the case in which val is uninitialized.
+        let ptr = self.nnptr.as_ptr();
+        // The fields are read separately because the value may be
+        // uninitialized, and moving the whole pair would read it.
+        let key = unsafe { (&raw const (*ptr).0).read() };
         let val = if self.is_val_init {
-            Some(val)
+            Some(unsafe { (&raw const (*ptr).1).read() })
         } else {
-            forget(val);
             None
         };
+        unsafe { UninitAlloc::from_raw(self.nnptr) };
         forget(self);
         (key, val)
     }
@@ -158,10 +160,7 @@ where
             unsafe { OwnedAlloc::from_raw(self.nnptr) };
         } else {
             unsafe {
-                {
-                    let (key, _) = self.nnptr.as_mut();
-                    (key as *mut K).drop_in_place();
-                }
+                (&raw mut (*self.nnptr.as_ptr()).0).drop_in_place();
                 UninitAlloc::from_raw(self.nnptr);
             }
         }
@@ -174,11 +173,13 @@ where
 {
     fn input(&mut self, found: Option<&(K, V)>) {
         // This is safe. This allocation is owned by us.
-        let (key, val) = unsafe { self.nnptr.as_mut() };
+        let ptr = self.nnptr.as_ptr();
+        let key = unsafe { &(*ptr).0 };
+        let val = unsafe { &raw mut (*ptr).1 };
 
         let preview = {
             let val = if self.is_val_init {
-                Some(&mut *val)
+                Some(unsafe { &mut *val })
             } else {
                 None
             };
@@ -190,17 +191,17 @@ where
                 self.is_val_init = false;
                 // Safe because we check for the initialization of the value and
                 // we update it too.
-                unsafe { (val as *mut V).drop_in_place() };
+                unsafe { val.drop_in_place() };
             }
 
             Preview::New(new_val) => {
                 if self.is_val_init {
-                    *val = new_val;
+                    unsafe { *val = new_val };
                 } else {
                     self.is_val_init = true;
                     // Safe because we check for the initialization of the value
                     // and we update it too.
-                    unsafe { (val as *mut V).write(new_val) };
+                    unsafe { val.write(new_val) };
                 }
             }
 
@@ -218,8 +219,7 @@ where
 
     fn key(&self) -> &K {
         // This is safe. This allocation is owned by us
-        let (key, _) = unsafe { self.nnptr.as_ref() };
-        key
+        unsafe { &(*self.nnptr.as_ptr()).0 }
     }
 }
 

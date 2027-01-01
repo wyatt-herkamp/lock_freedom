@@ -197,7 +197,7 @@ impl<T> Receiver<T> {
         // the front.
         let mut front_nnptr = unsafe {
             // First we load pointer stored in the front.
-            bypass_null(self.inner.front.load(Relaxed))
+            bypass_null(self.inner.front.load(Acquire))
         };
 
         loop {
@@ -234,7 +234,7 @@ impl<T> Receiver<T> {
         let _pause = self.inner.incin.get_unchecked().pause();
         // Safe to derefer this pointer because we paused the incinerator and we
         // only delete nodes via incinerator.
-        let front = unsafe { &*self.inner.front.load(Relaxed) };
+        let front = unsafe { &*self.inner.front.load(Acquire) };
         // This is safe because the shared back is only deallocated
         // when both sides disconnected. We load it to check for bit
         // marking (since it means sender disconnected).
@@ -263,7 +263,7 @@ impl<T> Receiver<T> {
             let res = self
                 .inner
                 .front
-                .compare_exchange(expected.as_ptr(), next, Relaxed, Relaxed);
+                .compare_exchange(expected.as_ptr(), next, AcqRel, Acquire);
 
             // We are not oblied to succeed. This is just cleanup and some other
             // thread might do it.

@@ -481,10 +481,12 @@ where
 {
 }
 
+// `Send` too, because a shared reference is enough to move entries in and
+// out of the map.
 unsafe impl<K, V, H> Sync for Map<K, V, H>
 where
-    K: Sync,
-    V: Sync,
+    K: Send + Sync,
+    V: Send + Sync,
     H: Sync,
 {
 }

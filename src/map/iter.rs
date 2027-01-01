@@ -100,8 +100,8 @@ impl<'map, K, V> Iterator for Iter<'map, K, V> {
 
 unsafe impl<'map, K, V> Send for Iter<'map, K, V>
 where
-    K: Send,
-    V: Send,
+    K: Send + Sync,
+    V: Send + Sync,
 {
 }
 
@@ -301,7 +301,7 @@ impl<'map, K, V> Iterator for IterMut<'map, K, V> {
 
 unsafe impl<'map, K, V> Send for IterMut<'map, K, V>
 where
-    K: Send,
+    K: Sync,
     V: Send,
 {
 }

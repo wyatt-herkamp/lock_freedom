@@ -157,7 +157,7 @@ impl<T> Receiver<T> {
         // the front.
         let mut front_nnptr = unsafe {
             // First we load pointer stored in the front.
-            bypass_null(self.inner.front.load(Relaxed))
+            bypass_null(self.inner.front.load(Acquire))
         };
 
         loop {
@@ -194,7 +194,7 @@ impl<T> Receiver<T> {
         let _pause = self.inner.incin.get_unchecked().pause();
         // Safe to derefer this pointer because we paused the incinerator and we
         // only delete nodes via incinerator.
-        let front = unsafe { &*self.inner.front.load(Relaxed) };
+        let front = unsafe { &*self.inner.front.load(Acquire) };
         front.message.is_present(Relaxed) || front.next.load(Relaxed) as usize & 1 == 0
     }
 
@@ -228,7 +228,7 @@ impl<T> Receiver<T> {
             let next = match self
                 .inner
                 .front
-                .compare_exchange(ptr, next, Relaxed, Relaxed)
+                .compare_exchange(ptr, next, AcqRel, Acquire)
             {
                 Ok(_) => {
                     // Only deleting nodes via incinerator due to ABA

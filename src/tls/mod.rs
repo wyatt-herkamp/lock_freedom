@@ -395,9 +395,11 @@ impl<T> Default for ThreadLocal<T> {
     }
 }
 
-unsafe impl<T> Send for ThreadLocal<T> {}
+// `T: Send` because an entry outlives its thread: it is handed to whichever
+// thread reuses the ID and is dropped wherever the TLS is dropped.
+unsafe impl<T> Send for ThreadLocal<T> where T: Send {}
 
-unsafe impl<T> Sync for ThreadLocal<T> {}
+unsafe impl<T> Sync for ThreadLocal<T> where T: Send {}
 
 impl<T> IntoIterator for ThreadLocal<T>
 where
@@ -488,7 +490,7 @@ impl<'tls, T> Iterator for Iter<'tls, T> {
                     // 3. We only delete stuff when we are behind mutable
                     // references *and* there are no mutable references to the
                     // TLS as we are a shared one.
-                    self.tables.push(unsafe { &mut *ptr });
+                    self.tables.push(unsafe { &*ptr });
                     self.curr_table = Some((table, index + 1));
                 }
 

@@ -575,15 +575,13 @@ impl<K, V> List<K, V> {
         new: NonNull<Entry<K, V>>,
         pause: &Pause<Garbage<K, V>>,
     ) -> bool { unsafe {
-        let res =
-            self.atomic
-                .compare_exchange_weak(loaded.as_ptr(), new.as_ptr(), Release, Relaxed);
+        // Strong on purpose: every caller rebuilds its nodes and restarts the
+        // search on failure.
+        let res = self
+            .atomic
+            .compare_exchange(loaded.as_ptr(), new.as_ptr(), Release, Relaxed);
 
-        let res = match res {
-            Ok(res) => res,
-            Err(err) => err,
-        };
-        if res == loaded.as_ptr() {
+        if res.is_ok() {
             // Clean-up of the old pointer.
             let alloc = OwnedAlloc::from_raw(loaded);
             pause.add_to_incin(Garbage::Entry(alloc));

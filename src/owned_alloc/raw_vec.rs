@@ -107,13 +107,13 @@ impl<T> RawVec<T> {
     /// # Safety
     /// This functions is `unsafe` because passing the wrong pointer leads to
     /// undefined behaviour, including passing a pointer with the wrong length.
-    pub unsafe fn from_raw_slice(mut raw: NonNull<[T]>) -> Self { unsafe {
+    pub unsafe fn from_raw_slice(raw: NonNull<[T]>) -> Self {
         Self {
-            nnptr: NonNull::new_unchecked(raw.as_mut().as_mut_ptr()),
-            cap: raw.as_ref().len(),
+            nnptr: raw.cast(),
+            cap: raw.len(),
             _marker: PhantomData,
         }
-    }}
+    }
 
     /// The requested allocation capacity. It is guaranteed to be the capacity
     /// passed to the last capacity-modifier method. Those are
@@ -131,7 +131,7 @@ impl<T> RawVec<T> {
     /// The raw non-null pointer to the slice with length equal to the
     /// `RawVec`'s capacity.
     pub fn raw_slice(&self) -> NonNull<[T]> {
-        unsafe { NonNull::from(self.as_slice()) }
+        NonNull::slice_from_raw_parts(self.nnptr, self.cap)
     }
 
     /// "Forgets" dropping the allocation and returns a raw non-null pointer to
@@ -203,7 +203,12 @@ impl<T> RawVec<T> {
             Ok(NonNull::dangling())
         } else {
             let old = Self::make_layout(self.cap).unwrap();
-            NonNull::new(unsafe { realloc(self.nnptr.cast().as_ptr(), old, layout.size()) })
+            let ptr = if old.size() == 0 {
+                unsafe { alloc(layout) }
+            } else {
+                unsafe { realloc(self.nnptr.cast().as_ptr(), old, layout.size()) }
+            };
+            NonNull::new(ptr)
                 .map(NonNull::cast::<T>)
                 .ok_or_else(|| AllocErr { layout }.into())
         };
@@ -273,6 +278,31 @@ mod test {
 
         alloc.resize(5);
         assert_eq!(alloc.cap(), 5);
+    }
+
+    #[test]
+    fn resize_from_and_to_zero() {
+        let mut alloc = RawVec::<u8>::new();
+        alloc.resize(10);
+        assert_eq!(alloc.cap(), 10);
+
+        alloc.resize(0);
+        assert_eq!(alloc.cap(), 0);
+
+        alloc.resize(3);
+        assert_eq!(alloc.cap(), 3);
+    }
+
+    #[test]
+    fn raw_slice_is_writable() {
+        let alloc = RawVec::<u32>::with_capacity(4);
+        let slice = alloc.raw_slice();
+        assert_eq!(slice.len(), 4);
+
+        for i in 0..4 {
+            unsafe { slice.cast::<u32>().add(i).write(i as u32) };
+        }
+        assert_eq!(unsafe { alloc.as_slice() }, &[0, 1, 2, 3]);
     }
 
     #[test]
