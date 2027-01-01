@@ -39,6 +39,18 @@ jobs:
     - name: Build without std
       run: cargo build --locked --verbose --no-default-features
 
+  fmt:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v5
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        components: rustfmt
+    - name: Check formatting
+      run: cargo fmt --all -- --check
+
   clippy:
 
     runs-on: ubuntu-latest
