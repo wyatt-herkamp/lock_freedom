@@ -9,7 +9,7 @@ categories = ["concurrency", "data-structures", "algorithms"]
 license = "MIT"
 readme = "README.md"
 edition = "2021"
-rust-version = "1.60.0"
+rust-version = "1.85.0"
 [dependencies]
 
 [[bench]]

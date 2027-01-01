@@ -25,3 +25,16 @@ jobs:
         rustup target add thumbv7em-none-eabi
         cargo build --no-default-features --target thumbv7em-none-eabi
         cargo test --no-default-features
+
+  # Build only: the criterion dev-dependency needs a newer Rust than the crate does.
+  msrv:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v5
+    - uses: dtolnay/rust-toolchain@1.85.0
+    - name: Build
+      run: cargo build --locked --verbose
+    - name: Build without std
+      run: cargo build --locked --verbose --no-default-features

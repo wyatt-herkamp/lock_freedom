@@ -1,0 +1,38 @@
+[workspace]
+changelog_update = true
+git_release_enable = true
+# Existing tags have no `v` prefix, which release-plz would otherwise add.
+git_tag_name = "{{ version }}"
+git_release_name = "{{ version }}"
+pr_labels = ["release"]
+
+[changelog]
+protect_breaking_commits = true
+# Same as release-plz's default body, but strips the `<!-- n -->` prefixes used to order groups.
+body = """
+
+## [{{ version | trim_start_matches(pat="v") }}]{%- if release_link -%}({{ release_link }}){% endif %} - {{ timestamp | date(format="%Y-%m-%d") }}
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim | upper_first }}
+
+{% for commit in commits %}
+{%- if commit.scope -%}
+- *({{commit.scope}})* {% if commit.breaking %}[**breaking**] {% endif %}{{ commit.message | upper_first }}
+{% else -%}
+- {% if commit.breaking %}[**breaking**] {% endif %}{{ commit.message | upper_first }}
+{% endif -%}
+{% endfor -%}
+{% endfor %}
+"""
+commit_parsers = [
+    { message = "^chore\\(release\\)", skip = true },
+    { message = "^feat", group = "<!-- 0 -->Added" },
+    { message = "^fix", group = "<!-- 1 -->Fixed" },
+    { message = "^perf", group = "<!-- 2 -->Performance" },
+    { message = "^refactor", group = "<!-- 3 -->Changed" },
+    { message = "^doc", group = "<!-- 4 -->Documentation" },
+    { message = "^test", group = "<!-- 5 -->Testing" },
+    { message = "^(chore|ci|build)\\(deps\\)", group = "<!-- 6 -->Dependencies" },
+    { message = "^(chore|ci|build|style)", group = "<!-- 7 -->Maintenance" },
+    { message = ".*", group = "<!-- 8 -->Other" },
+]
