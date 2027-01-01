@@ -18,9 +18,10 @@
 //!
 //! # Features
 //!
-//! Disable the default `std` feature to use [`removable::Removable`] and
-//! the [`channel::spsc`] and [`channel::mpsc`] channels in a `no_std` crate.
-//! The channels require an allocator and pointer-width atomic operations.
+//! Disable the default `std` feature to use [`removable::Removable`], the
+//! [`owned_alloc`] types and the [`channel::spsc`] and [`channel::mpsc`]
+//! channels in a `no_std` crate. The channels require an allocator and
+//! pointer-width atomic operations.
 //!
 //! ```
 //! use lock_freedom::prelude::{mpsc, spsc};
@@ -48,7 +49,7 @@ extern crate alloc;
 #[cfg(all(test, not(feature = "std")))]
 extern crate std;
 
-pub(crate) mod owned_alloc;
+pub mod owned_alloc;
 /// Provides convenient re-exports.
 pub mod prelude;
 /// Incinerator API. The purpouse of this module is to solve the "ABA problem"
