@@ -25,14 +25,14 @@ body = """
 {% endfor %}
 """
 commit_parsers = [
-    { message = "^chore\\(release\\)", skip = true },
-    { message = "^feat", group = "<!-- 0 -->Added" },
-    { message = "^fix", group = "<!-- 1 -->Fixed" },
-    { message = "^perf", group = "<!-- 2 -->Performance" },
-    { message = "^refactor", group = "<!-- 3 -->Changed" },
-    { message = "^doc", group = "<!-- 4 -->Documentation" },
-    { message = "^test", group = "<!-- 5 -->Testing" },
-    { message = "^(chore|ci|build)\\(deps\\)", group = "<!-- 6 -->Dependencies" },
-    { message = "^(chore|ci|build|style)", group = "<!-- 7 -->Maintenance" },
-    { message = ".*", group = "<!-- 8 -->Other" },
+  { message = "^chore\\(release\\)", skip = true },
+  { message = "^feat", group = "<!-- 0 -->Added" },
+  { message = "^fix", group = "<!-- 1 -->Fixed" },
+  { message = "^perf", group = "<!-- 2 -->Performance" },
+  { message = "^refactor", group = "<!-- 3 -->Changed" },
+  { message = "^doc", group = "<!-- 4 -->Documentation" },
+  { message = "^test", group = "<!-- 5 -->Testing" },
+  { message = "^(chore|ci|build)\\(deps\\)", group = "<!-- 6 -->Dependencies" },
+  { message = "^(chore|ci|build|style)", group = "<!-- 7 -->Maintenance" },
+  { message = ".*", group = "<!-- 8 -->Other" },
 ]

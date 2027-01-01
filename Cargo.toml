@@ -4,23 +4,23 @@ version = "0.1.1"
 authors = ["Wyatt Jacob Herkamp <wherkamp@gmail.com>", "Bruno Corrêa Zimmermann <brunoczim@gmail.com>"]
 description = "This crate provides concurrent data structures and a solution to the ABA problem as an alternative of hazard pointers"
 repository = "https://github.com/wyatt-herkamp/lock_freedom"
-keywords = ["concurrency", "lock-free", "atomics", "data-structures"]
-categories = ["concurrency", "data-structures", "algorithms"]
+keywords = ["atomics", "concurrency", "data-structures", "lock-free"]
+categories = ["algorithms", "concurrency", "data-structures"]
 license = "MIT"
 readme = "README.md"
 edition = "2021"
 rust-version = "1.85.0"
-[dependencies]
-
-[[bench]]
-name = "map"
-harness = false
-required-features = ["std"]
-
-[dev-dependencies]
-criterion = "0.8"
 
 [features]
 default = ["std"]
 std = []
 
+[[bench]]
+harness = false
+name = "map"
+required-features = ["std"]
+
+[dependencies]
+
+[dev-dependencies]
+criterion = "0.8"
