@@ -11,7 +11,7 @@ use crate::{
 use alloc::sync::Arc;
 use core::{
     fmt,
-    ptr::{null_mut, NonNull},
+    ptr::{NonNull, null_mut},
     sync::atomic::{AtomicPtr, Ordering::*},
 };
 
@@ -210,7 +210,7 @@ impl<T> Receiver<T> {
         &self,
         expected: NonNull<Node<T>>,
         pause: &Pause<OwnedAlloc<Node<T>>>,
-    ) -> Result<NonNull<Node<T>>, RecvErr> {
+    ) -> Result<NonNull<Node<T>>, RecvErr> { unsafe {
         let next = expected.as_ref().next.load(Acquire);
 
         if next as usize & 1 == 1 {
@@ -244,7 +244,7 @@ impl<T> Receiver<T> {
             // pointers on the front.
             Ok(bypass_null(next))
         }
-    }
+    }}
 }
 
 impl<T> Clone for Receiver<T> {
@@ -355,11 +355,13 @@ mod test {
         for _ in 0..THREADS {
             let done = done.clone();
             let receiver = receiver.clone();
-            threads.push(thread::spawn(move || loop {
-                match receiver.recv() {
-                    Ok(i) => assert!(!done[i].swap(true, AcqRel)),
-                    Err(spmc::NoSender) => break,
-                    Err(spmc::NoMessage) => (),
+            threads.push(thread::spawn(move || {
+                loop {
+                    match receiver.recv() {
+                        Ok(i) => assert!(!done[i].swap(true, AcqRel)),
+                        Err(spmc::NoSender) => break,
+                        Err(spmc::NoMessage) => (),
+                    }
                 }
             }))
         }

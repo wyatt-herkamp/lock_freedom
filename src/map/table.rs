@@ -11,7 +11,7 @@ use core::{
     borrow::Borrow,
     fmt,
     marker::PhantomData,
-    ptr::{null_mut, NonNull},
+    ptr::{NonNull, null_mut},
     sync::atomic::{
         AtomicPtr,
         Ordering::{self, *},
@@ -35,11 +35,11 @@ impl<K, V> Table<K, V> {
 
     // Unsafe because passing ininitialized memory may cause leaks.
     #[inline]
-    pub unsafe fn init_in_place(&mut self) {
+    pub unsafe fn init_in_place(&mut self) { unsafe {
         for node in &mut self.nodes as &mut [_] {
             (node as *mut Node<K, V>).write(Node::new())
         }
-    }
+    }}
 
     // Unsafe because the incinerator needs to be paused and there are no
     // guarantees the passed pause comes from the incinerator used with the map
@@ -53,7 +53,7 @@ impl<K, V> Table<K, V> {
     where
         Q: ?Sized + Ord,
         K: Borrow<Q>,
-    {
+    { unsafe {
         let mut shifted = hash;
         let mut table = self;
 
@@ -111,7 +111,7 @@ impl<K, V> Table<K, V> {
             // Shifting the hash so we test some other bits.
             shifted >>= BITS;
         }
-    }
+    }}
 
     // Unsafe because the incinerator needs to be paused and there are no
     // guarantees the passed pause comes from the incinerator used with the map
@@ -127,7 +127,7 @@ impl<K, V> Table<K, V> {
     where
         I: Inserter<K, V>,
         K: Ord,
-    {
+    { unsafe {
         let mut table = self;
         let mut shifted = hash;
         let mut depth = 1;
@@ -135,7 +135,7 @@ impl<K, V> Table<K, V> {
 
         // Compute the index from the shifted hash's lower bits.
         let mut index = shifted as usize & ((1 << BITS) - 1); // shifted & 255
-                                                              // Load what is in the index before trying to insert.
+        // Load what is in the index before trying to insert.
         let mut loaded = table.nodes[index].atomic.load(Acquire);
 
         loop {
@@ -282,7 +282,7 @@ impl<K, V> Table<K, V> {
                 loaded = table.nodes[index].atomic.load(Acquire);
             }
         }
-    }
+    }}
 
     // Unsafe because the incinerator needs to be paused and there are no
     // guarantees the passed pause comes from the incinerator used with the map
@@ -299,7 +299,7 @@ impl<K, V> Table<K, V> {
         Q: ?Sized + Ord,
         K: Borrow<Q>,
         F: FnMut(&(K, V)) -> bool,
-    {
+    { unsafe {
         let mut table = self;
         let mut shifted = hash;
 
@@ -349,16 +349,16 @@ impl<K, V> Table<K, V> {
             // Shifting the hash so we test some other bits.
             shifted >>= BITS;
         }
-    }
+    }}
 
     // Unsafe because calling this function and using the table again later will
     // cause undefined behavior.
     #[inline]
-    pub unsafe fn free_nodes(&mut self, tbl_stack: &mut Vec<OwnedAlloc<Table<K, V>>>) {
+    pub unsafe fn free_nodes(&mut self, tbl_stack: &mut Vec<OwnedAlloc<Table<K, V>>>) { unsafe {
         for node in &self.nodes as &[Node<K, V>] {
             Node::free_ptr(node.atomic.load(Relaxed), tbl_stack);
         }
-    }
+    }}
 
     #[inline]
     pub fn clear(&mut self, tbl_stack: &mut Vec<OwnedAlloc<Table<K, V>>>) {
@@ -478,7 +478,7 @@ struct Node<K, V> {
 impl<K, V> Node<K, V> {
     // Unsafe because it is *pretty easy* to make undefined behavior out of this
     // because the pointer does not have even a fixed type.
-    unsafe fn free_ptr(ptr: *mut (), tbl_stack: &mut Vec<OwnedAlloc<Table<K, V>>>) {
+    unsafe fn free_ptr(ptr: *mut (), tbl_stack: &mut Vec<OwnedAlloc<Table<K, V>>>) { unsafe {
         if ptr.is_null() {
             return;
         }
@@ -491,7 +491,7 @@ impl<K, V> Node<K, V> {
             debug_assert!(!table_ptr.is_null());
             tbl_stack.push(OwnedAlloc::from_raw(NonNull::new_unchecked(table_ptr)));
         }
-    }
+    }}
 }
 
 impl<K, V> Node<K, V> {

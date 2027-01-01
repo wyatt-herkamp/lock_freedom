@@ -9,7 +9,7 @@ use core::{
     fmt,
     marker::PhantomData,
     mem::{forget, replace},
-    ptr::{null_mut, NonNull},
+    ptr::{NonNull, null_mut},
     sync::atomic::{AtomicPtr, Ordering::*},
 };
 
@@ -640,7 +640,7 @@ struct Node<T> {
 impl<T> Node<T> {
     // Unsafe because it is *pretty easy* to make undefined behavior out of this
     // because the pointer does not have even a fixed type.
-    unsafe fn free_ptr(ptr: *mut (), tbl_stack: &mut Vec<OwnedAlloc<Table<T>>>) {
+    unsafe fn free_ptr(ptr: *mut (), tbl_stack: &mut Vec<OwnedAlloc<Table<T>>>) { unsafe {
         if ptr.is_null() {
             return;
         }
@@ -653,7 +653,7 @@ impl<T> Node<T> {
             debug_assert!(!table_ptr.is_null());
             tbl_stack.push(OwnedAlloc::from_raw(NonNull::new_unchecked(table_ptr)));
         }
-    }
+    }}
 }
 
 impl<T> fmt::Debug for Node<T> {
@@ -677,34 +677,34 @@ impl<T> Table<T> {
 
     // Unsafe because passing ininitialized memory may cause leaks.
     #[inline]
-    unsafe fn init(&mut self) {
+    unsafe fn init(&mut self) { unsafe {
         for node_ref in &mut self.nodes as &mut [_] {
             (node_ref as *mut Node<T>).write(Node {
                 atomic: AtomicPtr::new(null_mut()),
                 _marker: PhantomData,
             })
         }
-    }
+    }}
 
     // Unsafe because calling this function and using the table again later will
     // cause undefined behavior.
     #[inline]
-    unsafe fn free_nodes(&mut self, tbl_stack: &mut Vec<OwnedAlloc<Table<T>>>) {
+    unsafe fn free_nodes(&mut self, tbl_stack: &mut Vec<OwnedAlloc<Table<T>>>) { unsafe {
         for node in &mut self.nodes as &mut [Node<T>] {
             Node::free_ptr(*node.atomic.get_mut(), tbl_stack);
         }
-    }
+    }}
 
     // Unsafe because storing the wrong pointers in the table will lead to
     // undefined behavior.
     #[inline]
-    unsafe fn clear(&mut self, tbl_stack: &mut Vec<OwnedAlloc<Table<T>>>) {
+    unsafe fn clear(&mut self, tbl_stack: &mut Vec<OwnedAlloc<Table<T>>>) { unsafe {
         for node in &mut self.nodes as &mut [Node<T>] {
             let ptr = node.atomic.get_mut();
             Node::free_ptr(*ptr, tbl_stack);
             *ptr = null_mut();
         }
-    }
+    }}
 }
 
 impl<T> fmt::Debug for Table<T> {

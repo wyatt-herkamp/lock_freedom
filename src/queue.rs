@@ -7,7 +7,7 @@ use crate::{
 use core::{
     fmt,
     iter::FromIterator,
-    ptr::{null_mut, NonNull},
+    ptr::{NonNull, null_mut},
     sync::atomic::{AtomicPtr, Ordering::*},
 };
 
@@ -118,7 +118,7 @@ impl<T> Queue<T> {
         &self,
         expected: NonNull<Node<T>>,
         pause: &Pause<OwnedAlloc<Node<T>>>,
-    ) -> Option<NonNull<Node<T>>> {
+    ) -> Option<NonNull<Node<T>>> { unsafe {
         let next = expected.as_ref().next.load(Acquire);
 
         // If this is the only node, we will not remove it. We want front and
@@ -144,7 +144,7 @@ impl<T> Queue<T> {
                 }
             }
         })
-    }
+    }}
 }
 
 impl<T> Default for Queue<T> {

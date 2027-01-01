@@ -11,7 +11,7 @@ use crate::{
 use alloc::sync::Arc;
 use core::{
     fmt,
-    ptr::{null_mut, NonNull},
+    ptr::{NonNull, null_mut},
     sync::atomic::{AtomicPtr, Ordering::*},
 };
 
@@ -256,7 +256,7 @@ impl<T> Receiver<T> {
         &self,
         expected: NonNull<Node<T>>,
         pause: &Pause<OwnedAlloc<Node<T>>>,
-    ) -> Result<NonNull<Node<T>>, RecvErr> {
+    ) -> Result<NonNull<Node<T>>, RecvErr> { unsafe {
         let next = expected.as_ref().next.load(Acquire);
 
         if let Some(next_nnptr) = NonNull::new(next) {
@@ -285,7 +285,7 @@ impl<T> Receiver<T> {
             // No bit flag means sender is still there but we have no message.
             Err(RecvErr::NoMessage)
         }
-    }
+    }}
 }
 
 unsafe impl<T> Send for Receiver<T> where T: Send {}
@@ -363,14 +363,14 @@ struct ReceiverInner<T> {
 impl<T> ReceiverInner<T> {
     // This is unsafe because some conditions need to be met. Senders must have
     // disconnected.
-    unsafe fn delete_all(&mut self) {
+    unsafe fn delete_all(&mut self) { unsafe {
         let mut node_ptr = NonNull::new(*self.front.get_mut());
 
         while let Some(mut node) = node_ptr {
             node_ptr = NonNull::new(node.as_mut().next.load(Acquire));
             OwnedAlloc::from_raw(node);
         }
-    }
+    }}
 }
 
 impl<T> Drop for ReceiverInner<T> {
@@ -459,7 +459,7 @@ make_shared_incin! {
 // loaded from the back, and must be reachable from `curr` if non-null. Also,
 // the conditions for removal of the back needs to be respected. The function
 // stops whenever the pointer or a node whose next field is null is reached.
-unsafe fn delete_before_last<T>(mut curr: NonNull<Node<T>>, last: Option<NonNull<Node<T>>>) {
+unsafe fn delete_before_last<T>(mut curr: NonNull<Node<T>>, last: Option<NonNull<Node<T>>>) { unsafe {
     while last != Some(curr) {
         // Let's try to mark the next field so other threads can see this node
         // needs to be thrown away. It is ok to swap since we are the
@@ -482,7 +482,7 @@ unsafe fn delete_before_last<T>(mut curr: NonNull<Node<T>>, last: Option<NonNull
             None => break,
         }
     }
-}
+}}
 
 #[cfg(test)]
 mod test {
@@ -518,13 +518,15 @@ mod test {
 
             let receiver = receiver.clone();
             let done = done.clone();
-            threads.push(thread::spawn(move || loop {
-                match receiver.recv() {
-                    Ok(i) => assert!(!done[i].swap(true, AcqRel)),
+            threads.push(thread::spawn(move || {
+                loop {
+                    match receiver.recv() {
+                        Ok(i) => assert!(!done[i].swap(true, AcqRel)),
 
-                    Err(mpmc::NoMessage) => (),
+                        Err(mpmc::NoMessage) => (),
 
-                    Err(mpmc::NoSender) => break,
+                        Err(mpmc::NoSender) => break,
+                    }
                 }
             }));
         }

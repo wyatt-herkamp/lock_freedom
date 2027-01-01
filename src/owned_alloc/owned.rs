@@ -68,9 +68,9 @@ where
     /// This function is `unsafe` because there are no guarantees that `Box` and
     /// `OwnedAlloc` allocate in the same way. They probably do in the Rust
     /// version you are using, but there are no future guarantees.
-    pub unsafe fn from_box(boxed: Box<T>) -> Self {
+    pub unsafe fn from_box(boxed: Box<T>) -> Self { unsafe {
         Self::from_raw(NonNull::new_unchecked(Box::into_raw(boxed)))
-    }
+    }}
 
     /// Returns the raw non-null pointer of the allocation.
     pub fn raw(&self) -> NonNull<T> {
@@ -91,9 +91,9 @@ where
     /// This function is `unsafe` because there are no guarantees that `Box` and
     /// `OwnedAlloc` allocate in the same way. They probably do in the Rust
     /// version you are using, but there are no future guarantees.
-    pub unsafe fn into_box(self) -> Box<T> {
+    pub unsafe fn into_box(self) -> Box<T> { unsafe {
         Box::from_raw(self.into_raw().as_ptr())
-    }
+    }}
 
     /// Drops the memory and returns the allocation now considered
     /// uninitialized.

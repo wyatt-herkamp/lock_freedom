@@ -3,7 +3,7 @@ use core::{
     fmt,
     iter::FromIterator,
     mem::ManuallyDrop,
-    ptr::{null_mut, NonNull},
+    ptr::{NonNull, null_mut},
     sync::atomic::{AtomicPtr, Ordering::*},
 };
 

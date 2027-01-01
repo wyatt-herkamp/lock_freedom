@@ -21,7 +21,7 @@ use crate::ptr::check_null_align;
 use core::{
     borrow::Borrow,
     fmt,
-    hash::{BuildHasher, Hash, Hasher},
+    hash::{BuildHasher, Hash},
     iter::FromIterator,
     mem,
 };
@@ -363,9 +363,7 @@ where
     where
         Q: ?Sized + Hash,
     {
-        let mut hasher = self.builder.build_hasher();
-        key.hash(&mut hasher);
-        hasher.finish()
+        self.builder.hash_one(key)
     }
 }
 
@@ -527,29 +525,31 @@ mod test {
     #[test]
     fn create() {
         let map = Map::new();
-        assert!(map
-            .insert_with("five".to_owned(), |_, _, stored| if stored.is_none() {
+        assert!(
+            map.insert_with("five".to_owned(), |_, _, stored| if stored.is_none() {
                 Preview::New(5)
             } else {
                 Preview::Discard
             },)
-            .created());
+                .created()
+        );
         assert_eq!(*map.get("five").unwrap().val(), 5);
-        assert!(map
-            .insert_with("five".to_owned(), |_, _, stored| if stored.is_none() {
+        assert!(
+            map.insert_with("five".to_owned(), |_, _, stored| if stored.is_none() {
                 Preview::New(500)
             } else {
                 Preview::Discard
             },)
-            .failed()
-            .is_some());
+                .failed()
+                .is_some()
+        );
     }
 
     #[test]
     fn update() {
         let map = Map::new();
-        assert!(map
-            .insert_with("five".to_owned(), |_, _, stored| {
+        assert!(
+            map.insert_with("five".to_owned(), |_, _, stored| {
                 if let Some((_, n)) = stored {
                     Preview::New(*n + 6)
                 } else {
@@ -557,7 +557,8 @@ mod test {
                 }
             })
             .failed()
-            .is_some());
+            .is_some()
+        );
         assert!(map.insert("five".to_owned(), 5).is_none());
         let guard = map
             .insert_with("five".to_owned(), |_, _, stored| {
@@ -577,15 +578,17 @@ mod test {
     #[test]
     fn never_inserts() {
         let map = Map::new();
-        assert!(map
-            .insert_with("five".to_owned(), |_, _, _| Preview::Discard)
-            .failed()
-            .is_some());
+        assert!(
+            map.insert_with("five".to_owned(), |_, _, _| Preview::Discard)
+                .failed()
+                .is_some()
+        );
         assert!(map.insert("five".to_owned(), 5).is_none());
-        assert!(map
-            .insert_with("five".to_owned(), |_, _, _| Preview::Discard)
-            .failed()
-            .is_some());
+        assert!(
+            map.insert_with("five".to_owned(), |_, _, _| Preview::Discard)
+                .failed()
+                .is_some()
+        );
     }
 
     #[test]
@@ -618,14 +621,16 @@ mod test {
         let first = map.remove("five").unwrap();
         map.insert("five".to_owned(), 5);
         let second = map.remove("five").unwrap();
-        assert!(map
-            .reinsert_with(first, |_, stored| stored.is_none())
-            .created());
+        assert!(
+            map.reinsert_with(first, |_, stored| stored.is_none())
+                .created()
+        );
         assert_eq!(*map.get("five").unwrap().val(), 5);
-        assert!(map
-            .reinsert_with(second, |_, stored| stored.is_none())
-            .failed()
-            .is_some());
+        assert!(
+            map.reinsert_with(second, |_, stored| stored.is_none())
+                .failed()
+                .is_some()
+        );
     }
 
     #[test]
@@ -638,10 +643,11 @@ mod test {
             .take_failed()
             .unwrap();
         map.insert("five".to_owned(), 5);
-        assert!(map
-            .reinsert_with(prev, |_, stored| stored.is_some())
-            .updated()
-            .is_some());
+        assert!(
+            map.reinsert_with(prev, |_, stored| stored.is_some())
+                .updated()
+                .is_some()
+        );
     }
 
     #[test]

@@ -77,7 +77,7 @@ impl<T> RawVec<T> {
     /// This function is `unsafe` because there are no guarantees that `Vec` and
     /// `RawVec` allocate in the same way. They probably do in the Rust version
     /// you are using, but there are no future guarantees.
-    pub unsafe fn from_vec(mut vec: Vec<T>) -> Self {
+    pub unsafe fn from_vec(mut vec: Vec<T>) -> Self { unsafe {
         let this = Self {
             nnptr: NonNull::new_unchecked(vec.as_mut_ptr()),
             cap: vec.capacity(),
@@ -85,7 +85,7 @@ impl<T> RawVec<T> {
         };
         mem::forget(vec);
         this
-    }
+    }}
 
     /// Recreate the `RawVec` from a raw non-null pointer and a capacity.
     ///
@@ -107,13 +107,13 @@ impl<T> RawVec<T> {
     /// # Safety
     /// This functions is `unsafe` because passing the wrong pointer leads to
     /// undefined behaviour, including passing a pointer with the wrong length.
-    pub unsafe fn from_raw_slice(mut raw: NonNull<[T]>) -> Self {
+    pub unsafe fn from_raw_slice(mut raw: NonNull<[T]>) -> Self { unsafe {
         Self {
             nnptr: NonNull::new_unchecked(raw.as_mut().as_mut_ptr()),
             cap: raw.as_ref().len(),
             _marker: PhantomData,
         }
-    }
+    }}
 
     /// The requested allocation capacity. It is guaranteed to be the capacity
     /// passed to the last capacity-modifier method. Those are
@@ -148,9 +148,9 @@ impl<T> RawVec<T> {
     /// # Safety
     /// This function is `unsafe` because if the index of an uninitialized
     /// element is accessed incorrectly, undefined behavior occurs.
-    pub unsafe fn as_slice(&self) -> &[T] {
+    pub unsafe fn as_slice(&self) -> &[T] { unsafe {
         slice::from_raw_parts(self.nnptr.as_ptr(), self.cap())
-    }
+    }}
 
     /// Encodes the `RawVec` as an mutable reference to a slice with length
     /// equal to the capacity.
@@ -158,9 +158,9 @@ impl<T> RawVec<T> {
     /// # Safety
     /// This function is `unsafe` because if the index of an uninitialized
     /// element is accessed incorrectly, undefined behavior occurs.
-    pub unsafe fn as_mut_slice(&mut self) -> &mut [T] {
+    pub unsafe fn as_mut_slice(&mut self) -> &mut [T] { unsafe {
         slice::from_raw_parts_mut(self.nnptr.as_ptr(), self.cap())
-    }
+    }}
 
     /// Creates a plain old standard library `Vec` from the `RawVec` and a given
     /// length.
@@ -172,11 +172,11 @@ impl<T> RawVec<T> {
     /// argument must be passed correctly, since the elements until the given
     /// length will be considered correctly, but the `RawVec` initialize no
     /// element.
-    pub unsafe fn into_vec(self, len: usize) -> Vec<T> {
+    pub unsafe fn into_vec(self, len: usize) -> Vec<T> { unsafe {
         let vec = Vec::from_raw_parts(self.nnptr.as_ptr(), len, self.cap);
         mem::forget(self);
         vec
-    }
+    }}
 
     /// Resizes the `RawVec` with a given capacity. In case of allocation
     /// error, the handler registered via stdlib is called. In case of overflow

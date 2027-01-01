@@ -8,7 +8,7 @@ keywords = ["atomics", "concurrency", "data-structures", "lock-free"]
 categories = ["algorithms", "concurrency", "data-structures"]
 license = "MIT"
 readme = "README.md"
-edition = "2021"
+edition = "2024"
 rust-version = "1.85.0"
 
 [features]

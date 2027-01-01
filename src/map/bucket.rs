@@ -13,7 +13,7 @@ use core::{
     borrow::Borrow,
     cmp::Ordering,
     fmt, mem,
-    ptr::{null_mut, NonNull},
+    ptr::{NonNull, null_mut},
     sync::atomic::{AtomicPtr, Ordering::*},
 };
 
@@ -50,9 +50,9 @@ impl<K, V> Bucket<K, V> {
     }
 
     // Unsafe because it might need incinerator's pause.
-    pub unsafe fn is_empty(&self) -> bool {
+    pub unsafe fn is_empty(&self) -> bool { unsafe {
         (*self.list.atomic.load(Acquire)).is_empty()
-    }
+    }}
 
     pub fn take_first(&mut self) -> Option<OwnedAlloc<Entry<K, V>>> {
         // First let's load the root entry.
@@ -87,7 +87,7 @@ impl<K, V> Bucket<K, V> {
     where
         Q: ?Sized + Ord,
         K: Borrow<Q>,
-    {
+    { unsafe {
         match self.find(key, &pause) {
             // The table must delete the whole bucket.
             FindRes::Delete => GetRes::Delete(pause),
@@ -100,7 +100,7 @@ impl<K, V> Bucket<K, V> {
             // We found no entry.
             FindRes::After { .. } => GetRes::NotFound,
         }
-    }
+    }}
 
     // Unsafe because it might need incinerator's pause and there is no
     // guarantee the passed pause by this thread comes from the same incinerator
@@ -115,7 +115,7 @@ impl<K, V> Bucket<K, V> {
     where
         I: Inserter<K, V>,
         K: Ord,
-    {
+    { unsafe {
         loop {
             match self.find(inserter.key(), pause) {
                 // The table must delete the whole bucket.
@@ -196,7 +196,7 @@ impl<K, V> Bucket<K, V> {
                 }
             }
         }
-    }
+    }}
 
     // Unsafe because it might need incinerator's pause and there is no
     // guarantee the passed pause by this thread comes from the same incinerator
@@ -212,7 +212,7 @@ impl<K, V> Bucket<K, V> {
         Q: ?Sized + Ord,
         K: Borrow<Q>,
         F: FnMut(&(K, V)) -> bool,
-    {
+    { unsafe {
         loop {
             match self.find(key, pause) {
                 // The table must delete the whole bucket.
@@ -262,7 +262,7 @@ impl<K, V> Bucket<K, V> {
                 }
             }
         }
-    }
+    }}
 
     // Unsafe because it might need incinerator's pause and there is no
     // guarantee the passed pause by this thread comes from the same incinerator
@@ -271,7 +271,7 @@ impl<K, V> Bucket<K, V> {
         &'map self,
         pause: &Pause<'map, Garbage<K, V>>,
         out: &mut Vec<ReadGuard<'map, K, V>>,
-    ) {
+    ) { unsafe {
         // The length to which we will truncate the vector at each retry.
         let trunc = out.len();
 
@@ -297,13 +297,13 @@ impl<K, V> Bucket<K, V> {
                 }
             }
         }
-    }
+    }}
 
     // Returns whether the bucket is empty. Unsafe because it might need
     // incinerator's pause and there is no guarantee the passed pause by
     // this thread comes from the same incinerator from which other threads
     // pass pauses.
-    unsafe fn try_clear_first(&self, pause: &Pause<Garbage<K, V>>) -> bool {
+    unsafe fn try_clear_first(&self, pause: &Pause<Garbage<K, V>>) -> bool { unsafe {
         let mut prev = self.list.load();
         loop {
             match self.list.load_next(prev, pause) {
@@ -313,7 +313,7 @@ impl<K, V> Bucket<K, V> {
                 LoadNextRes::Ok { .. } => break false,
             }
         }
-    }
+    }}
 
     // Unsafe because it might need incinerator's pause and there is no
     // guarantee the passed pause by this thread comes from the same incinerator
@@ -326,7 +326,7 @@ impl<K, V> Bucket<K, V> {
     where
         Q: ?Sized + Ord,
         K: Borrow<Q>,
-    {
+    { unsafe {
         'retry: loop {
             let mut prev_list = &self.list;
             let mut prev = prev_list.load();
@@ -379,7 +379,7 @@ impl<K, V> Bucket<K, V> {
                 }
             }
         }
-    }
+    }}
 }
 
 impl<K, V> IntoIterator for Bucket<K, V> {
@@ -515,9 +515,9 @@ impl<K, V> List<K, V> {
     }
 
     // Unsafe because `Bucket` needs to store entries correctly.
-    unsafe fn load(&self) -> NonNull<Entry<K, V>> {
+    unsafe fn load(&self) -> NonNull<Entry<K, V>> { unsafe {
         NonNull::new_unchecked(self.atomic.load(Acquire))
-    }
+    }}
 
     // Loads the next and do clean-up if necessary. Unsafe because it might need
     // incinerator's pause and there is no guarantee the passed pause by
@@ -527,7 +527,7 @@ impl<K, V> List<K, V> {
         &self,
         prev: NonNull<Entry<K, V>>,
         pause: &Pause<Garbage<K, V>>,
-    ) -> LoadNextRes<K, V> {
+    ) -> LoadNextRes<K, V> { unsafe {
         // Loading the previous node's next field (e.g. the "current" node).
         let list = match NonNull::new(prev.as_ref().next) {
             Some(nnptr) => nnptr,
@@ -562,7 +562,7 @@ impl<K, V> List<K, V> {
         } else {
             LoadNextRes::Ok { list, entry }
         }
-    }
+    }}
 
     // Tries to update this intermediate node and does clean-up of the passed
     // pointers. Unsafe because it might need incinerator's pause and there is
@@ -574,7 +574,7 @@ impl<K, V> List<K, V> {
         loaded: NonNull<Entry<K, V>>,
         new: NonNull<Entry<K, V>>,
         pause: &Pause<Garbage<K, V>>,
-    ) -> bool {
+    ) -> bool { unsafe {
         let res =
             self.atomic
                 .compare_exchange_weak(loaded.as_ptr(), new.as_ptr(), Release, Relaxed);
@@ -593,7 +593,7 @@ impl<K, V> List<K, V> {
             OwnedAlloc::from_raw(new);
             false
         }
-    }
+    }}
 }
 
 pub enum Garbage<K, V> {

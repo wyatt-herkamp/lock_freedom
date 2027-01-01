@@ -6,7 +6,7 @@ use crate::owned_alloc::OwnedAlloc;
 use crate::ptr::check_null_align;
 use core::{
     fmt,
-    ptr::{null_mut, NonNull},
+    ptr::{NonNull, null_mut},
     sync::atomic::{AtomicPtr, Ordering::*},
 };
 
