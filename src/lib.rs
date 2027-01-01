@@ -92,3 +92,39 @@ pub mod removable;
 
 #[allow(dead_code)]
 mod ptr;
+
+/// Auto-trait bounds that must keep rejecting these types.
+///
+/// ```compile_fail
+/// fn assert_sync<T: Sync>() {}
+/// assert_sync::<lock_freedom::tls::ThreadLocal<std::rc::Rc<()>>>();
+/// ```
+///
+/// ```compile_fail
+/// fn assert_send<T: Send>() {}
+/// assert_send::<lock_freedom::tls::ThreadLocal<std::rc::Rc<()>>>();
+/// ```
+///
+/// ```compile_fail
+/// fn assert_sync<T: Sync>() {}
+/// assert_sync::<lock_freedom::map::Map<u8, std::sync::MutexGuard<'static, u8>>>();
+/// ```
+///
+/// ```compile_fail
+/// fn assert_send<T: Send>() {}
+/// assert_send::<lock_freedom::map::ReadGuard<'static, u8, std::cell::Cell<u8>>>();
+/// ```
+///
+/// The same assertions compile for types that satisfy the bounds:
+///
+/// ```
+/// fn assert_send_sync<T: Send + Sync>() {}
+/// assert_send_sync::<lock_freedom::tls::ThreadLocal<std::cell::Cell<u8>>>();
+/// assert_send_sync::<lock_freedom::map::Map<u8, u8>>();
+/// assert_send_sync::<lock_freedom::map::ReadGuard<'static, u8, u8>>();
+/// assert_send_sync::<lock_freedom::set::Set<u8>>();
+/// assert_send_sync::<lock_freedom::queue::Queue<std::cell::Cell<u8>>>();
+/// assert_send_sync::<lock_freedom::stack::Stack<std::cell::Cell<u8>>>();
+/// ```
+#[cfg(all(doctest, feature = "std"))]
+struct _AutoTraitBounds;

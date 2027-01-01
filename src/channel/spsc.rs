@@ -5,6 +5,7 @@ pub use super::{
 use crate::owned_alloc::OwnedAlloc;
 use crate::ptr::check_null_align;
 use core::{
+    cell::UnsafeCell,
     fmt,
     ptr::{NonNull, null_mut},
     sync::atomic::{AtomicPtr, Ordering::*},
@@ -17,7 +18,7 @@ pub fn create<T>() -> (Sender<T>, Receiver<T>) {
 
     // A single empty node shared between two ends.
     let alloc = OwnedAlloc::new(Node {
-        message: None,
+        message: UnsafeCell::new(None),
         next: AtomicPtr::new(null_mut()),
     });
     let nnptr = alloc.into_raw();
@@ -35,7 +36,7 @@ impl<T> Sender<T> {
     pub fn send(&mut self, message: T) -> Result<(), NoRecv<T>> {
         // First we create a node for our message.
         let alloc = OwnedAlloc::new(Node {
-            message: Some(message),
+            message: UnsafeCell::new(Some(message)),
             next: AtomicPtr::new(null_mut()),
         });
         let nnptr = alloc.into_raw();
@@ -66,7 +67,7 @@ impl<T> Sender<T> {
         } else {
             // If we failed, the receiver disconnected and marked the bit.
             let mut alloc = unsafe { OwnedAlloc::from_raw(nnptr) };
-            let message = alloc.message.take().unwrap();
+            let message = alloc.message.get_mut().take().unwrap();
             Err(NoRecv { message })
         }
     }
@@ -129,13 +130,13 @@ impl<T> Receiver<T> {
         loop {
             // This dereferral is safe because we only put nodes allocated from
             // `OwnedAlloc`.
-            let node = unsafe { &mut *self.front.as_ptr() };
+            let node = unsafe { self.front.as_ref() };
 
             // We will try to replace the current node with this.
             let next = node.next.load(Acquire);
 
             // First we remove a node logically.
-            match node.message.take() {
+            match unsafe { (*node.message.get()).take() } {
                 Some(message) => {
                     let cleared = (next as usize & !1) as *mut _;
                     // But only if we have a new node. Otherwise we will not
@@ -188,7 +189,8 @@ impl<T> Receiver<T> {
         // Safe because we always have at least one node, which is only dropped
         // in the last side to disconnect's drop.
         let front = unsafe { self.front.as_ref() };
-        front.message.is_some() || front.next.load(Relaxed) as usize & 1 == 0
+        let has_message = unsafe { (*front.message.get()).is_some() };
+        has_message || front.next.load(Relaxed) as usize & 1 == 0
     }
 }
 
@@ -244,7 +246,9 @@ impl<T> fmt::Debug for Receiver<T> {
 
 #[repr(align(/* at least */ 2))]
 struct Node<T> {
-    message: Option<T>,
+    // Only the receiver touches this once the node is shared. It is in a cell
+    // so that the senders' `&Node` does not cover it.
+    message: UnsafeCell<Option<T>>,
     // lower bit is 1 for "disconnected" and 0 for "connected"
     next: AtomicPtr<Node<T>>,
 }

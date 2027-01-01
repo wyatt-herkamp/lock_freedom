@@ -77,15 +77,17 @@ impl<T> RawVec<T> {
     /// This function is `unsafe` because there are no guarantees that `Vec` and
     /// `RawVec` allocate in the same way. They probably do in the Rust version
     /// you are using, but there are no future guarantees.
-    pub unsafe fn from_vec(mut vec: Vec<T>) -> Self { unsafe {
-        let this = Self {
-            nnptr: NonNull::new_unchecked(vec.as_mut_ptr()),
-            cap: vec.capacity(),
-            _marker: PhantomData,
-        };
-        mem::forget(vec);
-        this
-    }}
+    pub unsafe fn from_vec(mut vec: Vec<T>) -> Self {
+        unsafe {
+            let this = Self {
+                nnptr: NonNull::new_unchecked(vec.as_mut_ptr()),
+                cap: vec.capacity(),
+                _marker: PhantomData,
+            };
+            mem::forget(vec);
+            this
+        }
+    }
 
     /// Recreate the `RawVec` from a raw non-null pointer and a capacity.
     ///
@@ -107,13 +109,13 @@ impl<T> RawVec<T> {
     /// # Safety
     /// This functions is `unsafe` because passing the wrong pointer leads to
     /// undefined behaviour, including passing a pointer with the wrong length.
-    pub unsafe fn from_raw_slice(mut raw: NonNull<[T]>) -> Self { unsafe {
+    pub unsafe fn from_raw_slice(raw: NonNull<[T]>) -> Self {
         Self {
-            nnptr: NonNull::new_unchecked(raw.as_mut().as_mut_ptr()),
-            cap: raw.as_ref().len(),
+            nnptr: raw.cast(),
+            cap: raw.len(),
             _marker: PhantomData,
         }
-    }}
+    }
 
     /// The requested allocation capacity. It is guaranteed to be the capacity
     /// passed to the last capacity-modifier method. Those are
@@ -131,7 +133,7 @@ impl<T> RawVec<T> {
     /// The raw non-null pointer to the slice with length equal to the
     /// `RawVec`'s capacity.
     pub fn raw_slice(&self) -> NonNull<[T]> {
-        unsafe { NonNull::from(self.as_slice()) }
+        NonNull::slice_from_raw_parts(self.nnptr, self.cap)
     }
 
     /// "Forgets" dropping the allocation and returns a raw non-null pointer to
@@ -148,9 +150,9 @@ impl<T> RawVec<T> {
     /// # Safety
     /// This function is `unsafe` because if the index of an uninitialized
     /// element is accessed incorrectly, undefined behavior occurs.
-    pub unsafe fn as_slice(&self) -> &[T] { unsafe {
-        slice::from_raw_parts(self.nnptr.as_ptr(), self.cap())
-    }}
+    pub unsafe fn as_slice(&self) -> &[T] {
+        unsafe { slice::from_raw_parts(self.nnptr.as_ptr(), self.cap()) }
+    }
 
     /// Encodes the `RawVec` as an mutable reference to a slice with length
     /// equal to the capacity.
@@ -158,9 +160,9 @@ impl<T> RawVec<T> {
     /// # Safety
     /// This function is `unsafe` because if the index of an uninitialized
     /// element is accessed incorrectly, undefined behavior occurs.
-    pub unsafe fn as_mut_slice(&mut self) -> &mut [T] { unsafe {
-        slice::from_raw_parts_mut(self.nnptr.as_ptr(), self.cap())
-    }}
+    pub unsafe fn as_mut_slice(&mut self) -> &mut [T] {
+        unsafe { slice::from_raw_parts_mut(self.nnptr.as_ptr(), self.cap()) }
+    }
 
     /// Creates a plain old standard library `Vec` from the `RawVec` and a given
     /// length.
@@ -172,11 +174,13 @@ impl<T> RawVec<T> {
     /// argument must be passed correctly, since the elements until the given
     /// length will be considered correctly, but the `RawVec` initialize no
     /// element.
-    pub unsafe fn into_vec(self, len: usize) -> Vec<T> { unsafe {
-        let vec = Vec::from_raw_parts(self.nnptr.as_ptr(), len, self.cap);
-        mem::forget(self);
-        vec
-    }}
+    pub unsafe fn into_vec(self, len: usize) -> Vec<T> {
+        unsafe {
+            let vec = Vec::from_raw_parts(self.nnptr.as_ptr(), len, self.cap);
+            mem::forget(self);
+            vec
+        }
+    }
 
     /// Resizes the `RawVec` with a given capacity. In case of allocation
     /// error, the handler registered via stdlib is called. In case of overflow
@@ -203,7 +207,12 @@ impl<T> RawVec<T> {
             Ok(NonNull::dangling())
         } else {
             let old = Self::make_layout(self.cap).unwrap();
-            NonNull::new(unsafe { realloc(self.nnptr.cast().as_ptr(), old, layout.size()) })
+            let ptr = if old.size() == 0 {
+                unsafe { alloc(layout) }
+            } else {
+                unsafe { realloc(self.nnptr.cast().as_ptr(), old, layout.size()) }
+            };
+            NonNull::new(ptr)
                 .map(NonNull::cast::<T>)
                 .ok_or_else(|| AllocErr { layout }.into())
         };
@@ -273,6 +282,31 @@ mod test {
 
         alloc.resize(5);
         assert_eq!(alloc.cap(), 5);
+    }
+
+    #[test]
+    fn resize_from_and_to_zero() {
+        let mut alloc = RawVec::<u8>::new();
+        alloc.resize(10);
+        assert_eq!(alloc.cap(), 10);
+
+        alloc.resize(0);
+        assert_eq!(alloc.cap(), 0);
+
+        alloc.resize(3);
+        assert_eq!(alloc.cap(), 3);
+    }
+
+    #[test]
+    fn raw_slice_is_writable() {
+        let alloc = RawVec::<u32>::with_capacity(4);
+        let slice = alloc.raw_slice();
+        assert_eq!(slice.len(), 4);
+
+        for i in 0..4 {
+            unsafe { slice.cast::<u32>().add(i).write(i as u32) };
+        }
+        assert_eq!(unsafe { alloc.as_slice() }, &[0, 1, 2, 3]);
     }
 
     #[test]

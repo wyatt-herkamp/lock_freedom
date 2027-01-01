@@ -124,10 +124,12 @@ impl<'map, K, V> Borrow<(K, V)> for ReadGuard<'map, K, V> {
     }
 }
 
+// `Sync` because the guard is a shared reference to the entry, `Send`
+// because dropping its pause may drop removed entries on this thread.
 unsafe impl<'map, K, V> Send for ReadGuard<'map, K, V>
 where
-    K: Send,
-    V: Send,
+    K: Send + Sync,
+    V: Send + Sync,
 {
 }
 

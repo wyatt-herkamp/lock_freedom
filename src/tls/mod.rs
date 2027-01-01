@@ -395,9 +395,11 @@ impl<T> Default for ThreadLocal<T> {
     }
 }
 
-unsafe impl<T> Send for ThreadLocal<T> {}
+// `T: Send` because an entry outlives its thread: it is handed to whichever
+// thread reuses the ID and is dropped wherever the TLS is dropped.
+unsafe impl<T> Send for ThreadLocal<T> where T: Send {}
 
-unsafe impl<T> Sync for ThreadLocal<T> {}
+unsafe impl<T> Sync for ThreadLocal<T> where T: Send {}
 
 impl<T> IntoIterator for ThreadLocal<T>
 where
@@ -488,7 +490,7 @@ impl<'tls, T> Iterator for Iter<'tls, T> {
                     // 3. We only delete stuff when we are behind mutable
                     // references *and* there are no mutable references to the
                     // TLS as we are a shared one.
-                    self.tables.push(unsafe { &mut *ptr });
+                    self.tables.push(unsafe { &*ptr });
                     self.curr_table = Some((table, index + 1));
                 }
 
@@ -640,20 +642,22 @@ struct Node<T> {
 impl<T> Node<T> {
     // Unsafe because it is *pretty easy* to make undefined behavior out of this
     // because the pointer does not have even a fixed type.
-    unsafe fn free_ptr(ptr: *mut (), tbl_stack: &mut Vec<OwnedAlloc<Table<T>>>) { unsafe {
-        if ptr.is_null() {
-            return;
-        }
+    unsafe fn free_ptr(ptr: *mut (), tbl_stack: &mut Vec<OwnedAlloc<Table<T>>>) {
+        unsafe {
+            if ptr.is_null() {
+                return;
+            }
 
-        if ptr as usize & 1 == 0 {
-            OwnedAlloc::from_raw(NonNull::new_unchecked(ptr as *mut Entry<T>));
-        } else {
-            let table_ptr = (ptr as usize & !1) as *mut Table<T>;
+            if ptr as usize & 1 == 0 {
+                OwnedAlloc::from_raw(NonNull::new_unchecked(ptr as *mut Entry<T>));
+            } else {
+                let table_ptr = (ptr as usize & !1) as *mut Table<T>;
 
-            debug_assert!(!table_ptr.is_null());
-            tbl_stack.push(OwnedAlloc::from_raw(NonNull::new_unchecked(table_ptr)));
+                debug_assert!(!table_ptr.is_null());
+                tbl_stack.push(OwnedAlloc::from_raw(NonNull::new_unchecked(table_ptr)));
+            }
         }
-    }}
+    }
 }
 
 impl<T> fmt::Debug for Node<T> {
@@ -677,34 +681,40 @@ impl<T> Table<T> {
 
     // Unsafe because passing ininitialized memory may cause leaks.
     #[inline]
-    unsafe fn init(&mut self) { unsafe {
-        for node_ref in &mut self.nodes as &mut [_] {
-            (node_ref as *mut Node<T>).write(Node {
-                atomic: AtomicPtr::new(null_mut()),
-                _marker: PhantomData,
-            })
+    unsafe fn init(&mut self) {
+        unsafe {
+            for node_ref in &mut self.nodes as &mut [_] {
+                (node_ref as *mut Node<T>).write(Node {
+                    atomic: AtomicPtr::new(null_mut()),
+                    _marker: PhantomData,
+                })
+            }
         }
-    }}
+    }
 
     // Unsafe because calling this function and using the table again later will
     // cause undefined behavior.
     #[inline]
-    unsafe fn free_nodes(&mut self, tbl_stack: &mut Vec<OwnedAlloc<Table<T>>>) { unsafe {
-        for node in &mut self.nodes as &mut [Node<T>] {
-            Node::free_ptr(*node.atomic.get_mut(), tbl_stack);
+    unsafe fn free_nodes(&mut self, tbl_stack: &mut Vec<OwnedAlloc<Table<T>>>) {
+        unsafe {
+            for node in &mut self.nodes as &mut [Node<T>] {
+                Node::free_ptr(*node.atomic.get_mut(), tbl_stack);
+            }
         }
-    }}
+    }
 
     // Unsafe because storing the wrong pointers in the table will lead to
     // undefined behavior.
     #[inline]
-    unsafe fn clear(&mut self, tbl_stack: &mut Vec<OwnedAlloc<Table<T>>>) { unsafe {
-        for node in &mut self.nodes as &mut [Node<T>] {
-            let ptr = node.atomic.get_mut();
-            Node::free_ptr(*ptr, tbl_stack);
-            *ptr = null_mut();
+    unsafe fn clear(&mut self, tbl_stack: &mut Vec<OwnedAlloc<Table<T>>>) {
+        unsafe {
+            for node in &mut self.nodes as &mut [Node<T>] {
+                let ptr = node.atomic.get_mut();
+                Node::free_ptr(*ptr, tbl_stack);
+                *ptr = null_mut();
+            }
         }
-    }}
+    }
 }
 
 impl<T> fmt::Debug for Table<T> {

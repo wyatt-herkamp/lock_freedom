@@ -197,7 +197,7 @@ impl<T> Receiver<T> {
         // the front.
         let mut front_nnptr = unsafe {
             // First we load pointer stored in the front.
-            bypass_null(self.inner.front.load(Relaxed))
+            bypass_null(self.inner.front.load(Acquire))
         };
 
         loop {
@@ -234,7 +234,7 @@ impl<T> Receiver<T> {
         let _pause = self.inner.incin.get_unchecked().pause();
         // Safe to derefer this pointer because we paused the incinerator and we
         // only delete nodes via incinerator.
-        let front = unsafe { &*self.inner.front.load(Relaxed) };
+        let front = unsafe { &*self.inner.front.load(Acquire) };
         // This is safe because the shared back is only deallocated
         // when both sides disconnected. We load it to check for bit
         // marking (since it means sender disconnected).
@@ -256,36 +256,38 @@ impl<T> Receiver<T> {
         &self,
         expected: NonNull<Node<T>>,
         pause: &Pause<OwnedAlloc<Node<T>>>,
-    ) -> Result<NonNull<Node<T>>, RecvErr> { unsafe {
-        let next = expected.as_ref().next.load(Acquire);
+    ) -> Result<NonNull<Node<T>>, RecvErr> {
+        unsafe {
+            let next = expected.as_ref().next.load(Acquire);
 
-        if let Some(next_nnptr) = NonNull::new(next) {
-            let res = self
-                .inner
-                .front
-                .compare_exchange(expected.as_ptr(), next, Relaxed, Relaxed);
+            if let Some(next_nnptr) = NonNull::new(next) {
+                let res =
+                    self.inner
+                        .front
+                        .compare_exchange(expected.as_ptr(), next, AcqRel, Acquire);
 
-            // We are not oblied to succeed. This is just cleanup and some other
-            // thread might do it.
-            match res {
-                Ok(_) => {
-                    pause.add_to_incin(OwnedAlloc::from_raw(expected));
-                    Ok(next_nnptr)
+                // We are not oblied to succeed. This is just cleanup and some other
+                // thread might do it.
+                match res {
+                    Ok(_) => {
+                        pause.add_to_incin(OwnedAlloc::from_raw(expected));
+                        Ok(next_nnptr)
+                    }
+
+                    // Safe to by-pass the check since we only store non-null
+                    // pointers on the front.
+                    Err(found) => Ok(bypass_null(found)),
                 }
-
-                // Safe to by-pass the check since we only store non-null
-                // pointers on the front.
-                Err(found) => Ok(bypass_null(found)),
+            } else if self.inner.back.as_ref().ptr.load(Relaxed) as usize & 1 == 1 {
+                // If the back is bit flagged, sender disconnected, no more messages
+                // ever.
+                Err(RecvErr::NoSender)
+            } else {
+                // No bit flag means sender is still there but we have no message.
+                Err(RecvErr::NoMessage)
             }
-        } else if self.inner.back.as_ref().ptr.load(Relaxed) as usize & 1 == 1 {
-            // If the back is bit flagged, sender disconnected, no more messages
-            // ever.
-            Err(RecvErr::NoSender)
-        } else {
-            // No bit flag means sender is still there but we have no message.
-            Err(RecvErr::NoMessage)
         }
-    }}
+    }
 }
 
 unsafe impl<T> Send for Receiver<T> where T: Send {}
@@ -363,14 +365,16 @@ struct ReceiverInner<T> {
 impl<T> ReceiverInner<T> {
     // This is unsafe because some conditions need to be met. Senders must have
     // disconnected.
-    unsafe fn delete_all(&mut self) { unsafe {
-        let mut node_ptr = NonNull::new(*self.front.get_mut());
+    unsafe fn delete_all(&mut self) {
+        unsafe {
+            let mut node_ptr = NonNull::new(*self.front.get_mut());
 
-        while let Some(mut node) = node_ptr {
-            node_ptr = NonNull::new(node.as_mut().next.load(Acquire));
-            OwnedAlloc::from_raw(node);
+            while let Some(mut node) = node_ptr {
+                node_ptr = NonNull::new(node.as_mut().next.load(Acquire));
+                OwnedAlloc::from_raw(node);
+            }
         }
-    }}
+    }
 }
 
 impl<T> Drop for ReceiverInner<T> {
@@ -459,30 +463,32 @@ make_shared_incin! {
 // loaded from the back, and must be reachable from `curr` if non-null. Also,
 // the conditions for removal of the back needs to be respected. The function
 // stops whenever the pointer or a node whose next field is null is reached.
-unsafe fn delete_before_last<T>(mut curr: NonNull<Node<T>>, last: Option<NonNull<Node<T>>>) { unsafe {
-    while last != Some(curr) {
-        // Let's try to mark the next field so other threads can see this node
-        // needs to be thrown away. It is ok to swap since we are the
-        // only ones accessing this node if the update fails.
-        let next = curr
-            .as_ref()
-            .next
-            .swap((null_mut::<Node<T>>() as usize | 1) as *mut _, Acquire);
+unsafe fn delete_before_last<T>(mut curr: NonNull<Node<T>>, last: Option<NonNull<Node<T>>>) {
+    unsafe {
+        while last != Some(curr) {
+            // Let's try to mark the next field so other threads can see this node
+            // needs to be thrown away. It is ok to swap since we are the
+            // only ones accessing this node if the update fails.
+            let next = curr
+                .as_ref()
+                .next
+                .swap((null_mut::<Node<T>>() as usize | 1) as *mut _, Acquire);
 
-        match NonNull::new(next) {
-            // Failure. The node was not null. It was a plain node. We need to
-            // deallocate our current node and continue the job with the found
-            // node.
-            Some(next) => {
-                OwnedAlloc::from_raw(curr);
-                curr = next;
+            match NonNull::new(next) {
+                // Failure. The node was not null. It was a plain node. We need to
+                // deallocate our current node and continue the job with the found
+                // node.
+                Some(next) => {
+                    OwnedAlloc::from_raw(curr);
+                    curr = next;
+                }
+
+                // Success. We have nothing more to do.
+                None => break,
             }
-
-            // Success. We have nothing more to do.
-            None => break,
         }
     }
-}}
+}
 
 #[cfg(test)]
 mod test {

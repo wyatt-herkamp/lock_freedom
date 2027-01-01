@@ -71,11 +71,13 @@ where
     pub unsafe fn init_in_place<F>(self, init: F) -> OwnedAlloc<T>
     where
         F: FnOnce(&mut T),
-    { unsafe {
-        let mut raw = self.into_raw();
-        init(raw.as_mut());
-        OwnedAlloc::from_raw(raw)
-    }}
+    {
+        unsafe {
+            let mut raw = self.into_raw();
+            init(raw.as_mut());
+            OwnedAlloc::from_raw(raw)
+        }
+    }
 
     /// Recreate the `UninitAlloc` from a raw non-null pointer.
     ///

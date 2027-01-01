@@ -72,7 +72,7 @@ impl<T> Queue<T> {
             // The pointer stored in front and back must never be null. The
             // queue always have at least one node. Front and back are
             // always connected.
-            bypass_null(self.front.load(Relaxed))
+            bypass_null(self.front.load(Acquire))
         };
 
         loop {
@@ -118,33 +118,35 @@ impl<T> Queue<T> {
         &self,
         expected: NonNull<Node<T>>,
         pause: &Pause<OwnedAlloc<Node<T>>>,
-    ) -> Option<NonNull<Node<T>>> { unsafe {
-        let next = expected.as_ref().next.load(Acquire);
+    ) -> Option<NonNull<Node<T>>> {
+        unsafe {
+            let next = expected.as_ref().next.load(Acquire);
 
-        // If this is the only node, we will not remove it. We want front and
-        // back to share the same node rather than having to set both to null
-        // when the queue is empty.
-        NonNull::new(next).map(|next_nnptr| {
-            let ptr = expected.as_ptr();
+            // If this is the only node, we will not remove it. We want front and
+            // back to share the same node rather than having to set both to null
+            // when the queue is empty.
+            NonNull::new(next).map(|next_nnptr| {
+                let ptr = expected.as_ptr();
 
-            // We are not oblied to succeed. This is just cleanup and some other
-            // thread might do it.
-            match self.front.compare_exchange(ptr, next, Relaxed, Relaxed) {
-                Ok(_) => {
-                    // Only deleting nodes via incinerator due to ABA problem
-                    // and use-after-frees.
-                    pause.add_to_incin(OwnedAlloc::from_raw(expected));
-                    next_nnptr
+                // We are not oblied to succeed. This is just cleanup and some other
+                // thread might do it.
+                match self.front.compare_exchange(ptr, next, AcqRel, Acquire) {
+                    Ok(_) => {
+                        // Only deleting nodes via incinerator due to ABA problem
+                        // and use-after-frees.
+                        pause.add_to_incin(OwnedAlloc::from_raw(expected));
+                        next_nnptr
+                    }
+
+                    Err(found) => {
+                        // Safe to by-pass the check since we only store non-null
+                        // pointers on the front.
+                        bypass_null(found)
+                    }
                 }
-
-                Err(found) => {
-                    // Safe to by-pass the check since we only store non-null
-                    // pointers on the front.
-                    bypass_null(found)
-                }
-            }
-        })
-    }}
+            })
+        }
+    }
 }
 
 impl<T> Default for Queue<T> {

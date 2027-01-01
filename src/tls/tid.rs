@@ -70,7 +70,9 @@ impl IdGuard {
 
         loop {
             // First we try to acquire the current node.
-            let bits = node.free.swap(usize::MAX, Relaxed);
+            // Acquire/Release so that everything the previous owner of this ID
+            // did happens-before what we do with its thread-local entries.
+            let bits = node.free.swap(usize::MAX, AcqRel);
             if bits != usize::MAX {
                 break Self { node, bits };
             }
@@ -119,7 +121,7 @@ impl IdGuard {
 
 impl Drop for IdGuard {
     fn drop(&mut self) {
-        self.node.free.store(self.bits, Relaxed);
+        self.node.free.store(self.bits, Release);
     }
 }
 

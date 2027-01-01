@@ -157,7 +157,7 @@ impl<T> Receiver<T> {
         // the front.
         let mut front_nnptr = unsafe {
             // First we load pointer stored in the front.
-            bypass_null(self.inner.front.load(Relaxed))
+            bypass_null(self.inner.front.load(Acquire))
         };
 
         loop {
@@ -194,7 +194,7 @@ impl<T> Receiver<T> {
         let _pause = self.inner.incin.get_unchecked().pause();
         // Safe to derefer this pointer because we paused the incinerator and we
         // only delete nodes via incinerator.
-        let front = unsafe { &*self.inner.front.load(Relaxed) };
+        let front = unsafe { &*self.inner.front.load(Acquire) };
         front.message.is_present(Relaxed) || front.next.load(Relaxed) as usize & 1 == 0
     }
 
@@ -210,41 +210,43 @@ impl<T> Receiver<T> {
         &self,
         expected: NonNull<Node<T>>,
         pause: &Pause<OwnedAlloc<Node<T>>>,
-    ) -> Result<NonNull<Node<T>>, RecvErr> { unsafe {
-        let next = expected.as_ref().next.load(Acquire);
+    ) -> Result<NonNull<Node<T>>, RecvErr> {
+        unsafe {
+            let next = expected.as_ref().next.load(Acquire);
 
-        if next as usize & 1 == 1 {
-            // If the next is bit flagged, sender disconnected, no more messages
-            // ever.
-            Err(RecvErr::NoSender)
-        } else if next.is_null() {
-            // No bit flag means sender is still there but we have no message.
-            Err(RecvErr::NoMessage)
-        } else {
-            let ptr = expected.as_ptr();
+            if next as usize & 1 == 1 {
+                // If the next is bit flagged, sender disconnected, no more messages
+                // ever.
+                Err(RecvErr::NoSender)
+            } else if next.is_null() {
+                // No bit flag means sender is still there but we have no message.
+                Err(RecvErr::NoMessage)
+            } else {
+                let ptr = expected.as_ptr();
 
-            // We are not oblied to succeed. This is just cleanup and some other
-            // thread might do it.
-            let next = match self
-                .inner
-                .front
-                .compare_exchange(ptr, next, Relaxed, Relaxed)
-            {
-                Ok(_) => {
-                    // Only deleting nodes via incinerator due to ABA
-                    // problem and use-after-frees.
-                    pause.add_to_incin(OwnedAlloc::from_raw(expected));
-                    next
-                }
+                // We are not oblied to succeed. This is just cleanup and some other
+                // thread might do it.
+                let next = match self
+                    .inner
+                    .front
+                    .compare_exchange(ptr, next, AcqRel, Acquire)
+                {
+                    Ok(_) => {
+                        // Only deleting nodes via incinerator due to ABA
+                        // problem and use-after-frees.
+                        pause.add_to_incin(OwnedAlloc::from_raw(expected));
+                        next
+                    }
 
-                Err(found) => found,
-            };
+                    Err(found) => found,
+                };
 
-            // Safe to by-pass the check since we only store non-null
-            // pointers on the front.
-            Ok(bypass_null(next))
+                // Safe to by-pass the check since we only store non-null
+                // pointers on the front.
+                Ok(bypass_null(next))
+            }
         }
-    }}
+    }
 }
 
 impl<T> Clone for Receiver<T> {
