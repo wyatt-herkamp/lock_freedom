@@ -718,14 +718,17 @@ mod test {
 
     #[test]
     fn optimize_space_preserves_entries() {
+        // Miri is too slow for the full key count.
+        const KEYS: u128 = if cfg!(miri) { 2 } else { 200 };
+
         let mut map = Map::new();
-        for i in 0..200u128 {
+        for i in 0..KEYS {
             for j in 0..128 {
                 map.insert((i, j), i << j);
             }
         }
 
-        for i in 0..200 {
+        for i in 0..KEYS {
             for j in 0..16 {
                 map.remove(&(i, j));
             }
@@ -740,7 +743,7 @@ mod test {
             result.insert((k, v), in_place + 1);
         }
 
-        for i in 0..200 {
+        for i in 0..KEYS {
             for j in 16..128 {
                 let pair = ((i, j), i << j);
                 assert_eq!(*result.get(&pair).unwrap(), 1);

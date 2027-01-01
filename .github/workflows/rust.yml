@@ -38,3 +38,35 @@ jobs:
       run: cargo build --locked --verbose
     - name: Build without std
       run: cargo build --locked --verbose --no-default-features
+
+  clippy:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v5
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        components: clippy
+    - name: Clippy
+      run: cargo clippy --all-targets --all-features -- -D warnings
+    - name: Clippy without std
+      run: cargo clippy --lib --tests --no-default-features -- -D warnings
+
+  miri:
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Miri reports known undefined behavior and leaks. Remove this once they are resolved.
+    continue-on-error: true
+
+    steps:
+    - uses: actions/checkout@v5
+    - uses: dtolnay/rust-toolchain@nightly
+      with:
+        components: miri, rust-src
+    - uses: taiki-e/install-action@nextest
+    # Miri aborts the process on undefined behavior, so nextest's process-per-test
+    # model is needed to get results for the remaining tests.
+    - name: Run tests under Miri
+      run: cargo miri nextest run --lib --no-fail-fast
