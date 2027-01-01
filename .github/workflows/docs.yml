@@ -1,0 +1,54 @@
+name: Docs
+
+on:
+  push:
+    branches: [ "master" ]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+
+    runs-on: ubuntu-latest
+    if: ${{ github.repository_owner == 'wyatt-herkamp' }}
+    permissions:
+      contents: read
+
+    steps:
+    - uses: actions/checkout@v5
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Build docs
+      run: cargo doc --no-deps --all-features
+      env:
+        RUSTDOCFLAGS: -D warnings
+    # rustdoc does not generate a root index for a single crate, and Pages can
+    # reject cargo's lock file because of its permissions.
+    - name: Prepare site
+      run: |
+        echo '<!DOCTYPE html><meta http-equiv="refresh" content="0; url=lock_freedom/index.html">' > target/doc/index.html
+        rm -f target/doc/.lock
+    - uses: actions/upload-pages-artifact@v5
+      with:
+        path: target/doc
+
+  deploy:
+
+    needs: build
+    runs-on: ubuntu-latest
+    if: ${{ github.repository_owner == 'wyatt-herkamp' }}
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+    - id: deployment
+      uses: actions/deploy-pages@v5
