@@ -28,8 +28,8 @@ cargo build --no-default-features
 cargo test --no-default-features
 ```
 
-# Documentation for the Lastest Commit
-<https://bzim.gitlab.io/lockfree/lockfree/>
+# Documentation for the Latest Commit
+<https://wyatt-herkamp.github.io/lock_freedom/lock_freedom/>
 
 # Changelog
 See [CHANGELOG.md](CHANGELOG.md)

@@ -13,7 +13,7 @@ use core::{
 use std::collections::hash_map::RandomState;
 
 /// A lock-free set. This is currently implemented on top of
-/// [`Map`](::map::Map). To check more details about it, please see `Map` docs.
+/// [`Map`]. To check more details about it, please see `Map` docs.
 pub struct Set<T, H = RandomState> {
     inner: Map<T, (), H>,
 }
