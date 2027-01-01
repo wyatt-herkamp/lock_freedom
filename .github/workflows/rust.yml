@@ -65,6 +65,18 @@ jobs:
     - name: Clippy without std
       run: cargo clippy --lib --tests --no-default-features -- -D warnings
 
+  # Runs every benchmark once without measuring: shared runners are too noisy for timings.
+  bench:
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+    - uses: actions/checkout@v5
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Smoke test benchmarks
+      run: cargo bench --locked -- --test
+
   miri:
 
     runs-on: ubuntu-latest

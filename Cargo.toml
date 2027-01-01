@@ -15,12 +15,53 @@ rust-version = "1.85.0"
 default = ["std"]
 std = []
 
+[lib]
+bench = false
+
+[[bench]]
+harness = false
+name = "channel"
+required-features = ["std"]
+
+[[bench]]
+harness = false
+name = "incin"
+required-features = ["std"]
+
 [[bench]]
 harness = false
 name = "map"
+required-features = ["std"]
+
+[[bench]]
+harness = false
+name = "primitives"
+required-features = ["std"]
+
+[[bench]]
+harness = false
+name = "queue"
+required-features = ["std"]
+
+[[bench]]
+harness = false
+name = "set"
+required-features = ["std"]
+
+[[bench]]
+harness = false
+name = "stack"
+required-features = ["std"]
+
+[[bench]]
+harness = false
+name = "tls"
 required-features = ["std"]
 
 [dependencies]
 
 [dev-dependencies]
 criterion = "0.8"
+crossbeam-channel = "0.5.17"
+crossbeam-queue = "0.3.14"
+dashmap = "6.2.1"
