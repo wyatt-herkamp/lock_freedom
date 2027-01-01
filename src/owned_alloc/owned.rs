@@ -1,6 +1,7 @@
 use super::{AllocErr, UninitAlloc};
-use std::{
-    alloc::{dealloc, Layout},
+use alloc::{alloc::dealloc, boxed::Box};
+use core::{
+    alloc::Layout,
     fmt,
     marker::PhantomData,
     mem,

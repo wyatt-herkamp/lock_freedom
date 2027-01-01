@@ -443,6 +443,7 @@ unsafe fn delete_before_last<T>(mut curr: NonNull<Node<T>>, last: Option<NonNull
 #[cfg(test)]
 mod test {
     use crate::channel::mpsc;
+    use alloc::vec::Vec;
     use std::thread;
 
     #[test]

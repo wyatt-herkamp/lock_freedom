@@ -14,14 +14,16 @@
 //! allocation, but may be useful for allocations. It can save unused
 //! allocations requested on a tight loop.
 
+#[cfg(feature = "std")]
 mod cache;
 mod err;
 mod owned;
 mod raw_vec;
 mod uninit;
 
+#[cfg(feature = "std")]
+pub use self::cache::Cache;
 pub use self::{
-    cache::Cache,
     err::{AllocErr, LayoutErr, RawVecErr},
     owned::OwnedAlloc,
     raw_vec::RawVec,
