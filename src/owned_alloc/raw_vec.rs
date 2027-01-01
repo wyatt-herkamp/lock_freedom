@@ -1,12 +1,9 @@
 use super::{AllocErr, LayoutErr, RawVecErr, UninitAlloc};
-use std::{
-    alloc::{alloc, dealloc, handle_alloc_error, realloc, Layout},
-    fmt,
-    marker::PhantomData,
-    mem,
-    ptr::NonNull,
-    slice,
+use alloc::{
+    alloc::{alloc, dealloc, handle_alloc_error, realloc},
+    vec::Vec,
 };
+use core::{alloc::Layout, fmt, marker::PhantomData, mem, ptr::NonNull, slice};
 
 /// Raw Vector allocation. This allocation, instead of holding a pointer to a
 /// single `T`, holds a pointer to as many `T` are required. The allocation is

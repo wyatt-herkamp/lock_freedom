@@ -16,21 +16,37 @@
 //! shared context before deleting. Previous version of lockfree used a global
 //! incinerator. Currently, a per-object incinerator is used.
 //!
-//! This crate is under development, and there are plans for some structures.
-//! We have:
-//! - `[x]` [Per-Object Thread-Local Storage](tls::ThreadLocal)
-//! - `[x]` [Channels (SPSC, MPSC, SPMC, MPMC)](channel)
-//! - `[x]` [Map](map::Map)
-//! - `[x]` [Set](set::Set)
-//! - `[x]` [Stack](stack::Stack)
-//! - `[x]` [Queue](queue::Queue)
-//! - `[ ]` Deque
+//! # Features
+//!
+//! Disable the default `std` feature to use [`removable::Removable`] and
+//! the [`channel::spsc`] and [`channel::mpsc`] channels in a `no_std` crate.
+//! The channels require an allocator and pointer-width atomic operations.
+//!
+//! ```
+//! use lock_freedom::prelude::{mpsc, spsc};
+//!
+//! let (mut tx, mut rx) = spsc::create();
+//! tx.send(42).unwrap();
+//! let (output, mut input) = mpsc::create();
+//! output.send(rx.recv().unwrap()).unwrap();
+//! assert_eq!(input.recv(), Ok(42));
+//! ```
+//!
+#![cfg_attr(
+    feature = "std",
+    doc = "The default `std` feature also provides
+[`tls::ThreadLocal`], [`map::Map`], [`set::Set`], [`stack::Stack`], [`queue::Queue`]
+and the multi-consumer channels [`channel::spmc`] and [`channel::mpmc`].
+A deque is planned."
+)]
 //!
 //! # Performance Guide
 //! In order to achieve a better time performance with lockfree, it is
 //! recommended to avoid global locking stuff like heap allocation.
 
 extern crate alloc;
+#[cfg(all(test, not(feature = "std")))]
+extern crate std;
 
 pub(crate) mod owned_alloc;
 /// Provides convenient re-exports.
@@ -65,10 +81,9 @@ pub mod set;
 /// Collection of lock-free FIFO channels. These channels are fully asynchronous
 /// and their receivers do not provide any sort of `wait-for-message` operation.
 /// It would be blocking otherwise, thus not lock-free. If you need such a
-/// mechanism, consider using this channel with a
-/// [`Condvar`](std::sync::Condvar) or using things like
-/// [`thread::park`](std::thread::park) (not lock-free).
-#[cfg(feature = "std")]
+/// mechanism, consider using this channel with a `Condvar` or `thread::park`.
+///
+/// Without the `std` feature, only SPSC and MPSC channels are available.
 pub mod channel;
 
 /// A shared removable value. No extra allocation is necessary.

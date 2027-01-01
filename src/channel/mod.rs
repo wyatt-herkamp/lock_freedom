@@ -5,9 +5,11 @@ pub mod spsc;
 pub mod mpsc;
 
 /// A lock-free Single-Producer-Multi-Consumer (SPMC) FIFO channel.
+#[cfg(feature = "std")]
 pub mod spmc;
 
 /// A lock-free Multi-Producer-Multi-Consumer (MPMC) FIFO channel.
+#[cfg(feature = "std")]
 pub mod mpmc;
 
 /// The error of `Sender::send` operation. Occurs if all receivers were

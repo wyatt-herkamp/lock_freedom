@@ -1,11 +1,6 @@
 use super::{AllocErr, OwnedAlloc, RawVec};
-use std::{
-    alloc::{alloc, dealloc, handle_alloc_error, Layout},
-    fmt,
-    marker::PhantomData,
-    mem,
-    ptr::NonNull,
-};
+use alloc::alloc::{alloc, dealloc, handle_alloc_error};
+use core::{alloc::Layout, fmt, marker::PhantomData, mem, ptr::NonNull};
 
 /// Dynamic allocation of a `T` whose memory is considered uninitialized. The
 /// allocation is freed on `drop`. If the size of the allocation is zero, no

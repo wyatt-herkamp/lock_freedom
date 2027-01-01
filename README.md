@@ -16,6 +16,18 @@ We currently have:
 * Stack
 * SPSC, MPSC, SPMC and MPMC channels
 
+## Using the crate without `std`
+
+Disable the default features to use `removable::Removable` and the SPSC and
+MPSC channels without the standard library. The channels need a global
+allocator and a target with pointer-width atomics. Multi-consumer channels
+and the other collections use thread-local storage and still require `std`.
+
+```sh
+cargo build --no-default-features
+cargo test --no-default-features
+```
+
 # Documentation for the Lastest Commit
 <https://bzim.gitlab.io/lockfree/lockfree/>
 

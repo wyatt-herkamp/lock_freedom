@@ -15,6 +15,7 @@ rust-version = "1.60.0"
 [[bench]]
 name = "map"
 harness = false
+required-features = ["std"]
 
 [dev-dependencies]
 criterion = "0.8"

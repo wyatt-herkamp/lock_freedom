@@ -20,3 +20,8 @@ jobs:
       run: cargo build --verbose
     - name: Run tests
       run: cargo test --verbose
+    - name: Check no_std support
+      run: |
+        rustup target add thumbv7em-none-eabi
+        cargo build --no-default-features --target thumbv7em-none-eabi
+        cargo test --no-default-features

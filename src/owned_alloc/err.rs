@@ -1,4 +1,4 @@
-use std::{
+use core::{
     alloc::{Layout, LayoutError as StdLayoutErr},
     fmt,
 };
